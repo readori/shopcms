@@ -1,0 +1,125 @@
+name: Deploy
+
+# Push to main → full verification → remote D1 migrations → Worker deploy.
+# scripts/deploy.mjs owns the order (theme preflight, build, migrate, deploy,
+# optional cache purge) so CI and a local `npm run deploy` behave the same.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two deploys at once, and never cancel one halfway through a
+# migration: queue the newer push instead.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  # Job-level `if` cannot read secrets, so a tiny gate job checks that the
+  # store has been connected to Cloudflare. A fork or a fresh clone without
+  # configuration skips the deploy instead of failing red.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
+          CF_D1_NAME: ${{ vars.CF_D1_NAME }}
+          CF_D1_ID: ${{ vars.CF_D1_ID }}
+          CF_R2_BUCKET: ${{ vars.CF_R2_BUCKET }}
+          CF_R2_FILES_BUCKET: ${{ vars.CF_R2_FILES_BUCKET }}
+        run: |
+          missing=()
+          [ "$HAS_TOKEN" = "true" ] || missing+=(secret:CLOUDFLARE_API_TOKEN)
+          [ "$HAS_ACCOUNT" = "true" ] || missing+=(secret:CLOUDFLARE_ACCOUNT_ID)
+          for v in CF_WORKER_NAME CF_D1_NAME CF_D1_ID CF_R2_BUCKET CF_R2_FILES_BUCKET; do
+            [ -n "${!v}" ] || missing+=("var:$v")
+          done
+          if [ ${#missing[@]} -eq 0 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::Missing ${missing[*]} (Settings → Secrets and variables → Actions)."
+          fi
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Only needed when cache.cross_version_cache is enabled in wrangler.jsonc.
+      CACHE_PURGE_SECRET: ${{ secrets.CACHE_PURGE_SECRET }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+
+      - name: Install storefront dependencies
+        run: npm ci
+
+      - name: Install MCP dependencies
+        run: npm ci --prefix mcp
+
+      # Verification must not touch the real database, so it runs against
+      # the same throwaway configuration as verify.yml.
+      - name: Create isolated Wrangler configuration
+        run: |
+          sed \
+            -e 's/__NAME__/minshop-check/g' \
+            -e 's/__DB_NAME__/minshop-check-db/g' \
+            -e 's/__DB_ID__/00000000-0000-0000-0000-000000000000/g' \
+            -e 's/__BUCKET__/minshop-check-images/g' \
+            -e 's/__FILES_BUCKET__/minshop-check-files/g' \
+            wrangler.template.jsonc > wrangler.jsonc
+
+      - name: Run complete verification
+        run: npm run verify
+
+      # Values come in through env, not inline ${{ }}, so they cannot inject
+      # shell; `|` delimiters keep sed safe with names containing `/`.
+      - name: Create production Wrangler configuration
+        env:
+          CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
+          CF_D1_NAME: ${{ vars.CF_D1_NAME }}
+          CF_D1_ID: ${{ vars.CF_D1_ID }}
+          CF_R2_BUCKET: ${{ vars.CF_R2_BUCKET }}
+          CF_R2_FILES_BUCKET: ${{ vars.CF_R2_FILES_BUCKET }}
+        run: |
+          for v in CF_WORKER_NAME CF_D1_NAME CF_D1_ID CF_R2_BUCKET CF_R2_FILES_BUCKET; do
+            case "${!v}" in *[!A-Za-z0-9_.-]*) echo "::error::$v has unexpected characters"; exit 1;; esac
+          done
+          sed \
+            -e "s|__NAME__|$CF_WORKER_NAME|g" \
+            -e "s|__DB_NAME__|$CF_D1_NAME|g" \
+            -e "s|__DB_ID__|$CF_D1_ID|g" \
+            -e "s|__BUCKET__|$CF_R2_BUCKET|g" \
+            -e "s|__FILES_BUCKET__|$CF_R2_FILES_BUCKET|g" \
+            wrangler.template.jsonc > wrangler.jsonc
+          rm -rf dist
+
+      # Rebuilds with the production config, checks the theme stamp, applies
+      # pending D1 migrations with --remote, then deploys the Worker.
+      - name: Migrate and deploy
+        run: npm run deploy
