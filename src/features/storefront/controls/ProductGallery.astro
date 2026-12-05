@@ -36,8 +36,14 @@ const hasGallery = images.length > 1;
 {
   hasGallery ? (
     <div class={className}>
+      {/* A scroll container is a keyboard stop in current browsers, so it
+          needs a name and a deliberate tabindex (axe:
+          scrollable-region-focusable). */}
       <div
         data-hero-track
+        role="region"
+        aria-label="Product images"
+        tabindex="0"
         class="no-scrollbar relative flex snap-x snap-mandatory overflow-x-auto scroll-smooth rounded-lg bg-surface"
       >
         {images.map((image) => (
@@ -63,9 +69,10 @@ const hasGallery = images.length > 1;
         )}
       </div>
       <div class="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
-        {images.map((image) => (
+        {images.map((image, index) => (
           <a
             href={`#pi-${image.anchor}`}
+            aria-label={`View image ${index + 1} of ${images.length}`}
             class="shrink-0 overflow-hidden rounded border border-line bg-surface transition hover:border-brand"
           >
             <img

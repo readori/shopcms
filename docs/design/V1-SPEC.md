@@ -57,3 +57,9 @@ prefers-reduced-motion: reduce 时所有过渡 ≤ 1ms 或改为淡入。
 - Input chip：整颗 chip 可点击删除（≥ 48 高的命中区），× 图标为装饰（aria-hidden），chip 自带 aria-label「移除 筛选：陶瓷器物」。
 - 进度条必须有可访问名称（aria-label 或 aria-labelledby）。
 - 样板页里的说明性标注（如 "scrim"）若不可读就加 aria-hidden 并提高对比度，或删除。
+
+## 5. 主题实现阶段裁决（总指挥，QA 第 1 轮后）
+- **上游无障碍缺陷可最小修补**：`src/features/storefront/controls/ProductGallery.astro` 的缩略图链接无可访问名称、滚动轨道不是具名可聚焦区域，default 主题同样不合格，主题 CSS 无法修复。裁决：只加属性（缩略图 `aria-label`，轨道 `role="region"` + `aria-label` + `tabindex="0"`），不改结构与样式，并建议回馈上游。其他上游文件仍不改。
+- **上游页面里的控件**（品类页面包屑、`CatalogSort`、`/search` 搜索框）由主题 CSS 通过稳定钩子（`role="search"`、`aria-current`、`data-*`、`main > nav`）扩大可点击盒，不改上游页面。
+- **延期项**（需要上游布局或数据模型）：手机底部导航、购物车抽屉样式与免运费进度条、Snackbar、骨架屏、首页 Hero/品类/故事/评价/订阅区块、卡片评分/促销价/悬停换图/快速加购、筛选侧栏、FAQ、规格表、数量步进器、按钮 loading、色板规格、面包屑完整路径。列入下一里程碑，届时决定是否改上游组件或扩展模型。
+- 文案暂沿用上游英文（Sold out / Low stock / Sort 等），中文化单独排期。
