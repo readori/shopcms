@@ -21,7 +21,13 @@ jobs:
   # Job-level `if` cannot read secrets, so a tiny gate job checks that the
   # store has been connected to Cloudflare. A fork or a fresh clone without
   # configuration skips the deploy instead of failing red.
+  #
+  # Secrets and variables are read at REPOSITORY level (Settings → Secrets and
+  # variables → Actions), not from the `production` environment: this job has
+  # no environment, so environment-scoped values would read as missing.
   gate:
+    # workflow_dispatch can target any branch; only main may reach production.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
@@ -57,15 +63,11 @@ jobs:
     timeout-minutes: 25
     environment: production
 
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # Only needed when cache.cross_version_cache is enabled in wrangler.jsonc.
-      CACHE_PURGE_SECRET: ${{ secrets.CACHE_PURGE_SECRET }}
-
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -97,8 +99,11 @@ jobs:
       - name: Run complete verification
         run: npm run verify
 
-      # Values come in through env, not inline ${{ }}, so they cannot inject
-      # shell; `|` delimiters keep sed safe with names containing `/`.
+      # Production config is rendered from wrangler.template.jsonc (as
+      # scripts/provision-cf.sh does), NOT from the committed wrangler.jsonc:
+      # deploy-relevant config changes (bindings, vars, routes, cache) belong
+      # in the template. Values come in through env, not inline ${{ }}, so
+      # they cannot inject shell.
       - name: Create production Wrangler configuration
         env:
           CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
@@ -121,5 +126,12 @@ jobs:
 
       # Rebuilds with the production config, checks the theme stamp, applies
       # pending D1 migrations with --remote, then deploys the Worker.
+      # Cloudflare credentials are scoped to this step only, so dependency
+      # install scripts and the test suite above never see them.
       - name: Migrate and deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Only needed when cache.cross_version_cache is enabled.
+          CACHE_PURGE_SECRET: ${{ secrets.CACHE_PURGE_SECRET }}
         run: npm run deploy
