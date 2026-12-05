@@ -63,3 +63,4 @@ prefers-reduced-motion: reduce 时所有过渡 ≤ 1ms 或改为淡入。
 - **上游页面里的控件**（品类页面包屑、`CatalogSort`、`/search` 搜索框）由主题 CSS 通过稳定钩子（`role="search"`、`aria-current`、`data-*`、`main > nav`）扩大可点击盒，不改上游页面。
 - **延期项**（需要上游布局或数据模型）：手机底部导航、购物车抽屉样式与免运费进度条、Snackbar、骨架屏、首页 Hero/品类/故事/评价/订阅区块、卡片评分/促销价/悬停换图/快速加购、筛选侧栏、FAQ、规格表、数量步进器、按钮 loading、色板规格、面包屑完整路径。列入下一里程碑，届时决定是否改上游组件或扩展模型。
 - 文案暂沿用上游英文（Sold out / Low stock / Sort 等），中文化单独排期。
+- **QA 第 2 轮结论：通过。** 16 个页面×宽度 axe 无 serious/critical，焦点全部可见，可点击盒全部 ≥ 48。接受的残留：`/search` 桌面端 `landmark-unique`（moderate，页头与页面各有一个 role=search；`StoreSearch` 不接受命名属性，需上游改）；变体 radio 视觉 20×20 但由 48 高的 label 承担点击；购物车空状态「Continue shopping」为句内行内链接（WCAG 例外）。图标按钮的 `font-size:0` 隐藏文字保留（文字是上游控件里的裸文本节点），可访问名称仍在。
