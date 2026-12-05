@@ -1,0 +1,59 @@
+# V1 暖调水粉 · 组件规格（定稿基线）
+
+## 1. Token 增补（写入 tokens.css，全部 CSS 自定义属性）
+颜色沿用现有 tokens.css，并补：
+--md-sys-color-tertiary: light-dark(#B93D12,#FF9A78)（=promo-text，改名统一）
+--md-sys-color-error: light-dark(#B3261E,#F2B8B5); --md-sys-color-on-error: light-dark(#FFFFFF,#601410)
+--md-sys-color-error-container: light-dark(#F9DEDC,#8C1D18); --md-sys-color-on-error-container: light-dark(#410E0B,#F9DEDC)
+--md-sys-color-success: light-dark(#2E6B3F,#9FD6AC)（库存充足/已加入）
+--md-sys-color-surface-container-high: light-dark(#EFE4C8,#332B21)
+--md-sys-color-inverse-surface: light-dark(#3A2C20,#F1E7D2); --md-sys-color-inverse-on-surface: light-dark(#FBF4E1,#2B1D14)（Snackbar）
+状态层（叠加在内容色上的透明度）：hover .08，focus .10，pressed .10；禁用：容器 on-surface 12%，内容 on-surface 38%。
+焦点环：2px solid primary，offset 2px（暗色同理），所有可交互元素 :focus-visible。
+
+字体角色（--md-sys-typescale-*-font/size/line-height/weight）：
+display-l 57/64 serif600；display-m 45/52 serif600；display-s 36/44 serif600
+headline-l 32/40 serif600；headline-m 28/36 serif600；headline-s 24/32 serif600
+title-l 22/28 sans500；title-m 16/24 sans500；title-s 14/20 sans500
+body-l 16/24 sans400；body-m 14/20 sans400；body-s 12/16 sans400
+label-l 14/20 sans500；label-m 12/16 sans500；label-s 11/16 sans500
+价格专用：price-l 28/36 Inter600（详情页）；price-m 18/24 Inter600（卡片）
+
+形状：--md-sys-shape-corner-none 0 / extra-small 4 / small 8 / medium 12 / large 16 / extra-large 28 / full 999px
+用法：输入框 4（M3 outlined field 顶部 4）；徽章 6→统一改 small 8；商品图 medium 12；抽屉 large 16（贴边侧不圆）；底部表单 extra-large 28 顶角；按钮与 chip full（chip 用 small 8 ——M3 chip 为 8）。
+间距：--space-1..10 = 4,8,12,16,24,32,40,48,64,96
+动效：--md-sys-motion-easing-standard cubic-bezier(.2,0,0,1)；emphasized-decelerate cubic-bezier(.05,.7,.1,1)；emphasized-accelerate cubic-bezier(.3,0,.8,.15)
+--md-sys-motion-duration-short2 100ms / short4 200ms / medium2 300ms / medium4 400ms / long2 500ms
+prefers-reduced-motion: reduce 时所有过渡 ≤ 1ms 或改为淡入。
+
+## 2. 组件（每个都要做全部状态：default / hover / focus-visible / pressed / disabled，适用时加 selected / error / loading）
+1. 按钮 Button：Filled（primary，高 56 详情页主 CTA / 48 常规，padding 0 32/24，label-l，图标 20 间距 8）；Outlined（1px outline→品牌用 1.5px primary）；Text；Tonal（primary-container，用于「加入收藏」等次要）。loading：label 隐藏，显示 20px 环形进度，宽度不变，aria-busy。
+2. 图标按钮 Icon button：视觉 40，触控 48；购物车图标带数量徽章（tertiary-container 底，on-tertiary-container 字，最小 18px，>99 显示 99+）。
+3. 商品卡 Product card（非 M3 Card 包裹，平铺）：图 1:1 medium 圆角、surface-container-low 底；名称 title-m 两行截断；价格 price-m；原价划线 body-s on-surface-variant；评分星 14px primary + 评价数 label-m；促销徽章左上 12px；售罄：图片 60% 不透明 + 「已售罄」徽章（inverse-surface），按钮禁用。hover（仅指针设备）：切第二张图 + 浮出「加入购物车」Tonal 小按钮；整卡是一个链接，加购按钮独立焦点。
+4. 价格块 Price：普通 / 促销（tertiary 色现价 + 划线原价 + 「省 ¥xx」徽章）/ 区间（¥68–¥128）。
+5. 徽章 Badge：促销（tertiary-container）、新品（primary-container）、库存紧张「仅剩 3 件」（error-container）、售罄（inverse-surface）。全部带文字，不只靠色。
+6. 规格选择 Variant chips：M3 Filter chip 语义但单选 → 用 role=radiogroup + 原生 radio + :has(:checked)。高 40（触控区 48），small 8 圆角，outline 1px outline（outline-variant 仅 1.4:1，只作装饰分割线）；选中 = secondary/primary-container 底 + 对勾图标 18；售罄 = 划线文字 + 「已售罄」小字 + disabled；带色板的规格用 24px 色点。
+7. 数量步进器 Stepper：总高 48，左右 48×48 按钮（− / +），中间 input type=number 宽 56 居中 Inter600；到 1 时 − 禁用，到库存上限 + 禁用并提示。
+8. 评分 Rating：只读星级 + 数字 + 评价数，aria-label「4.9 分，共 128 条评价」。
+9. 搜索框 Search：高 48，full 圆角，surface-container 底，前置图标；focus 时 outline 2px primary；有内容显示清除按钮。
+10. 文本框 Text field（M3 Outlined）：高 56，标签浮动；error：outline error + 辅助文字 + 图标；:user-invalid 触发；订阅框 = 文本框 + Filled 按钮同高。
+11. 顶部导航 Top app bar（桌面）：高 72，Logo + 4 个导航 + 搜索 + 账户 + 购物车；滚动后背景变 surface-container + 底部 1px outline-variant；当前页导航下划线 2px primary。
+12. 手机底部导航 Navigation bar：高 80，5 项（首页/分类/搜索/购物车/我的），active indicator 64×32 full 圆角 primary-container，图标 24 + label-m。
+13. 购物车抽屉 Cart drawer：<dialog> 右侧 420px（手机全屏底部表单），surface-container-low 底，large 圆角（左侧），scrim；顶部标题 + 关闭；免运费进度条（4px 高，primary，轨道 outline-variant，文案「还差 ¥31 免运费」，达成后变 success + 对勾）；商品行（72 图 + 名称 + 规格 + 步进器 + 删除文字按钮）；底部固定：小计 + 「去结账」Filled 56 全宽。空状态：插画 + 文案 + 「继续逛逛」。进入 emphasized-decelerate 400ms 从右滑入。
+14. Snackbar：inverse-surface，body-m，可带一个文字操作「查看购物车」，4s 自动消失，role=status。
+15. 筛选：桌面左侧栏（标题 title-s + 复选列表 + 价格区间），手机底部表单 dialog；已选条件用 Input chip 可删除。
+16. FAQ 手风琴：<details>，摘要行高 56，title-m，右侧 chevron 旋转 200ms；interpolate-size 展开。
+17. 面包屑、分页（页码链接 48×48，当前页 primary-container）。
+18. 骨架屏 Skeleton：surface-container 底 + 1.2s 微光（reduced-motion 时静止）。
+19. 空状态 / 错误状态：插画（水粉风小图）+ title-m + body-m + 一个按钮（错误态必须给出恢复操作）。
+
+## 3. 无障碍
+正文对比 ≥4.5:1，大字与图标 ≥3:1；触控 ≥48；所有状态不只靠颜色；键盘可达，焦点可见；动效尊重 reduced-motion；图标按钮必须有 aria-label。
+
+## 4. 验收补充规则（QA 第 1 轮后由总指挥增补）
+- 禁用态文字按 WCAG 1.4.3 豁免对比度要求；通用禁用控件沿用 M3 标准（容器 12%、内容 38% + disabled 属性）即可。商品状态类（售罄、库存不足）必须带文字或划线等非颜色提示。
+- Outlined 文本框焦点用 2px primary 边框（M3 标准）视为可见焦点。
+- 视觉尺寸 < 48 的控件（chip 40、图标按钮 40、清除按钮）必须用 padding 或透明伪元素把**可点击盒**扩到 ≥ 48×48；验收以 getBoundingClientRect 为准。
+- Input chip：整颗 chip 可点击删除（≥ 48 高的命中区），× 图标为装饰（aria-hidden），chip 自带 aria-label「移除 筛选：陶瓷器物」。
+- 进度条必须有可访问名称（aria-label 或 aria-labelledby）。
+- 样板页里的说明性标注（如 "scrim"）若不可读就加 aria-hidden 并提高对比度，或删除。
