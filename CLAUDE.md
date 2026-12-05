@@ -16,6 +16,7 @@ This project's Baseline target is Baseline 2024.
 - **界面决策**使用 material-design-3-ui skill；**前端实现前**用 modern-web-guidance 检索指南。安装：
   - `claude plugin marketplace add GoogleChrome/modern-web-guidance && claude plugin install modern-web-guidance@googlechrome`
   - material-design-3-ui：按 https://github.com/readori/material-design-3-ui-skill 的 README 安装到 `~/.claude/skills/material-design-3-ui/`
+- **与上游的分叉**：任何对 minshop 上游文件的修改都记入 `docs/UPSTREAM-DIVERGENCE.md`。双语方案见 `docs/design/I18N-ADR.md`。
 - **门禁**：任何改动合并前 `npm run verify` 必须全绿；改主题后先跑 `npm run theme:check && npm run test:storefront-contract`。
 
 ## AI 团队与流程
@@ -26,12 +27,13 @@ This project's Baseline target is Baseline 2024.
 | --- | --- | --- |
 | design-lead | Sonnet | 规格、token、效果图 |
 | frontend-dev | Sonnet | 在 `src/themes/qiwu/` 实现页面与组件 |
+| fullstack-dev | Sonnet | 主题以外的上游代码：中间件、布局、页面、features、迁移（按 ADR） |
 | seo-engineer | Sonnet | 结构化数据、meta、sitemap、重定向 |
 | code-reviewer | Sonnet | 正确性与安全审查（只读） |
 | qa-a11y | Haiku | axe、对比度、触控、键盘、截图回归（只读） |
 | perf-auditor | Haiku | Lighthouse、legacy-scan（只读） |
 
-流程：总指挥拆任务 → design-lead → frontend-dev → seo-engineer → code-reviewer + qa-a11y + perf-auditor 并行验收 → 总指挥终审合并。
+流程：总指挥拆任务（架构变更先写 `docs/design/*-ADR.md`）→ design-lead → fullstack-dev / frontend-dev → seo-engineer → code-reviewer + qa-a11y + perf-auditor 并行验收 → 总指挥终审合并。
 验收代理只检查不改代码；「不通过」退回对应执行代理，最多 3 轮，仍不过由总指挥裁决并把裁决写进 V1-SPEC.md。
 
 ## 部署
