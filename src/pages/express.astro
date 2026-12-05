@@ -13,6 +13,10 @@ import { stripeDestination } from '../features/shipping/destination';
 import { readCart, resolveCart } from '../features/cart/cart';
 import { enabledMethods } from '../features/payments';
 import ProductImage from '../features/products/ProductImage.astro';
+import { getLocale } from '../features/i18n/locales';
+import { t } from '../features/i18n/t';
+
+const locale = getLocale(Astro.locals);
 
 // Express checkout — a single payment-method-picker step (first listed = the
 // store's default). Two sources: "Buy now" (a single product_id [+ variant/extras])
@@ -59,7 +63,11 @@ if (isBuyNow && productPublicId) {
       : null;
   if (variants.length > 0 && !variant) {
     return Astro.redirect(
-      `/products/${product.slug}?error=${encodeURIComponent(`Please choose a ${product.variant_label || 'option'}.`)}`,
+      `/products/${product.slug}?error=${encodeURIComponent(
+        t(locale, 'express.chooseOption', {
+          option: product.variant_label || t(locale, 'product.optionLower'),
+        }),
+      )}`,
       303,
     );
   }
@@ -67,7 +75,7 @@ if (isBuyNow && productPublicId) {
     ? await getExtrasByPublicIds(env.DB, product.id, extraPublicIds)
     : [];
   if ((variant ? variant.stock : product.stock) <= 0) {
-    return Astro.redirect(`/products/${product.slug}?error=Sold+out`, 303);
+    return Astro.redirect(`/products/${product.slug}?error=${encodeURIComponent(t(locale, 'product.soldOut')).replace(/%20/g, '+')}`, 303);
   }
   lines = [
     {
@@ -99,7 +107,7 @@ if (isBuyNow && productPublicId) {
   if (short) {
     return Astro.redirect(
       `/cart?error=${encodeURIComponent(
-        'Some items are no longer available in the quantity you selected. Please review your cart.',
+        t(locale, 'express.reviewCart'),
       )}`,
       303,
     );
@@ -132,18 +140,18 @@ const destination = stripeDestination(
   Astro.request.headers.get('cf-ipcountry'),
 );
 
-const heading = isBuyNow ? 'Buy now' : 'Checkout';
+const heading = isBuyNow ? t(locale, 'product.buyNow') : t(locale, 'checkout.title');
 const METHOD: Record<string, { label: string; hint: string }> = {
-  stripe: { label: 'Pay with card', hint: 'Visa, Mastercard, Apple Pay & more' },
-  lightning: { label: 'Pay with Lightning ⚡', hint: 'Instant — from any Lightning wallet' },
-  opennode: { label: 'Pay with Bitcoin', hint: 'On-chain or Lightning (OpenNode)' },
-  demo: { label: 'Demo checkout', hint: 'Simulated — places a real test order, no charge' },
+  stripe: { label: t(locale, 'pay.stripe.label'), hint: t(locale, 'pay.stripe.hint') },
+  lightning: { label: t(locale, 'pay.lightning.label'), hint: t(locale, 'pay.lightning.hint') },
+  opennode: { label: t(locale, 'pay.opennode.label'), hint: t(locale, 'pay.opennode.hint') },
+  demo: { label: t(locale, 'pay.demo.label'), hint: t(locale, 'pay.demo.hint') },
 };
 ---
 
-<Layout title="Checkout" description="Express checkout.">
+<Layout title={t(locale, 'checkout.title')} description={t(locale, 'express.description')} noindex>
   <div class="mx-auto max-w-md">
-    <p class="text-xs uppercase tracking-[0.25em] text-muted">Express checkout</p>
+    <p class="text-xs uppercase tracking-[0.25em] text-muted">{t(locale, 'express.eyebrow')}</p>
     <h1 class="mt-2 mb-6 font-serif text-3xl tracking-tight sm:text-4xl">{heading}</h1>
 
     <ul class="divide-y divide-line border-y border-line">
@@ -159,7 +167,7 @@ const METHOD: Record<string, { label: string; hint: string }> = {
             />
             <div class="min-w-0 flex-1">
               <p class="truncate text-sm font-medium">{l.name}</p>
-              <p class="text-xs text-muted">Qty {l.qty}</p>
+              <p class="text-xs text-muted">{t(locale, 'express.qty', { n: l.qty })}</p>
             </div>
             <span class="tabular-nums">{formatPrice(l.unitPriceCents * l.qty)}</span>
           </li>
@@ -168,7 +176,7 @@ const METHOD: Record<string, { label: string; hint: string }> = {
     </ul>
 
     <div class="mt-4 flex items-center justify-between">
-      <span class="text-xs uppercase tracking-widest text-muted">Total</span>
+      <span class="text-xs uppercase tracking-widest text-muted">{t(locale, 'express.total')}</span>
       <span class="text-lg tabular-nums">{formatPrice(totalCents)}</span>
     </div>
 
@@ -188,7 +196,7 @@ const METHOD: Record<string, { label: string; hint: string }> = {
                 zone — possibly the very country the Stripe filter removed. */}
             {m === 'stripe' && destination.showSelect && (
               <label class="mb-2 flex items-center justify-between gap-2 text-xs uppercase tracking-widest text-muted">
-                Ship to
+                {t(locale, 'cart.shipTo')}
                 <select
                   name="country"
                   class="rounded-md border border-line px-2 py-1.5 text-sm normal-case tracking-normal text-ink"
@@ -231,7 +239,7 @@ const METHOD: Record<string, { label: string; hint: string }> = {
       href={backHref}
       class="mt-6 inline-block text-xs uppercase tracking-widest text-faint hover:text-brand"
     >
-      &larr; Back
+      &larr; {t(locale, 'express.back')}
     </a>
   </div>
 </Layout>

@@ -4,6 +4,7 @@ import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
 import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
+import { t } from '../../features/i18n/t';
 
 /**
  * STORE-OWNED. Edit freely — this file belongs to your store.
@@ -19,6 +20,7 @@ interface Props {
 }
 
 const { model } = Astro.props;
+const locale = model.locale;
 ---
 
 {/* Announcement bar. Deliberately NOT fixed: the header below is sticky, so a
@@ -57,13 +59,34 @@ const { model } = Astro.props;
       query={model.search.query}
       class="qiwu-search"
       inputClass="qiwu-search__input"
+      locale={locale}
     />
-    <nav aria-label="Primary" class="qiwu-nav">
-      <StoreNav links={model.headerLinks} class="qiwu-nav__links" disclosureClass="qiwu-disclosure" />
+    <nav aria-label={t(locale, 'nav.primary')} class="qiwu-nav">
+      <StoreNav
+        links={model.headerLinks}
+        class="qiwu-nav__links"
+        disclosureClass="qiwu-disclosure"
+        locale={locale}
+      />
       {/* Search input is hidden on small screens; give them a link to the search page. */}
-      <a href={model.search.action} class="qiwu-icon qiwu-icon--search-link">Search</a>
-      {model.cart.enabled && <StoreCartControl href={model.cart.href} class="qiwu-icon qiwu-icon--bag" />}
-      {model.account.enabled && <StoreAccountControl href={model.account.href} class="qiwu-icon qiwu-icon--user" />}
+      {/* Language switch: a plain link to the same page in the other language. Unstyled
+          on purpose (frontend-dev owns the look); the inline box only guarantees the
+          48x48 hit area. hreflang makes the response rewriter leave its href alone. */}
+      <a
+        href={model.localeSwitch.href}
+        hreflang={model.localeSwitch.hreflang}
+        lang={model.localeSwitch.lang}
+        class="qiwu-icon-btn qiwu-lang"
+        style="display:inline-flex;align-items:center;justify-content:center;min-width:48px;min-height:48px"
+        >{model.localeSwitch.label}</a
+      >
+      <a href={model.search.action} class="qiwu-icon qiwu-icon--search-link">{t(locale, 'nav.search')}</a>
+      {model.cart.enabled && <StoreCartControl href={model.cart.href} class="qiwu-icon qiwu-icon--bag" locale={locale} />}
+      {model.account.enabled && <StoreAccountControl
+          href={model.account.href}
+          class="qiwu-icon qiwu-icon--user"
+          locale={locale}
+        />}
     </nav>
   </div>
 </header>

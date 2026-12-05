@@ -1,12 +1,17 @@
 ---
+import { DEFAULT_LOCALE, type Locale } from '../features/i18n/locales';
+import { t } from '../features/i18n/t';
+
 interface Props {
   page: number;
   totalPages: number;
   /** Build the href for a given page (keeps existing query params, e.g. ?q=). */
   hrefFor: (page: number) => string;
+  /** Render language for the labels; the admin passes nothing (English). */
+  locale?: Locale;
 }
 
-const { page, totalPages, hrefFor } = Astro.props;
+const { page, totalPages, hrefFor, locale = DEFAULT_LOCALE } = Astro.props;
 
 // Compact page list with … gaps, e.g. 1 … 4 5 6 … 20
 function windowed(cur: number, total: number): (number | '…')[] {
@@ -28,10 +33,10 @@ const linkCls = 'px-3 py-1.5 text-xs uppercase tracking-widest text-muted hover:
 
 {
   totalPages > 1 && (
-    <nav class="mt-14 flex items-center justify-center gap-1" aria-label="Pagination">
+    <nav class="mt-14 flex items-center justify-center gap-1" aria-label={t(locale, 'pagination.label')}>
       {page > 1 && (
         <a href={hrefFor(page - 1)} class={linkCls} rel="prev">
-          Prev
+          {t(locale, 'pagination.prev')}
         </a>
       )}
       {items.map((it) =>
@@ -49,7 +54,7 @@ const linkCls = 'px-3 py-1.5 text-xs uppercase tracking-widest text-muted hover:
       )}
       {page < totalPages && (
         <a href={hrefFor(page + 1)} class={linkCls} rel="next">
-          Next
+          {t(locale, 'pagination.next')}
         </a>
       )}
     </nav>

@@ -3,6 +3,7 @@ import type { CatalogPageModel } from '../../features/storefront/models';
 import ProductCard from './ProductCard.astro';
 import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
 import CatalogPagination from '../../features/storefront/controls/CatalogPagination.astro';
+import { t } from '../../features/i18n/t';
 
 /**
  * STORE-OWNED. Edit freely — this file belongs to your store.
@@ -22,6 +23,7 @@ interface Props {
 }
 
 const { model } = Astro.props;
+const locale = model.locale ?? 'en';
 ---
 
 <div class="mb-8 md:mb-10">
@@ -31,7 +33,7 @@ const { model } = Astro.props;
 
 {
   model.categories.length > 0 && (
-    <nav aria-label="Categories" class="qiwu-chips mb-8">
+    <nav aria-label={t(locale, 'catalog.categories')} class="qiwu-chips mb-8">
       {model.categories.map((category) => (
         <a href={category.href} class="qiwu-chip">
           {category.text}
@@ -41,7 +43,7 @@ const { model } = Astro.props;
   )
 }
 
-<CatalogSort model={model.sort} class="qiwu-sort" />
+<CatalogSort model={model.sort} class="qiwu-sort" locale={locale} />
 
 {
   /* role="status" is the contract, not the wording: an empty catalog must
@@ -49,14 +51,14 @@ const { model } = Astro.props;
      grid. Reword it freely; keep the role and keep it non-empty. */
   model.products.length === 0 && (
     <p role="status" class="qiwu-empty">
-      <strong>No products yet.</strong>
-      <span>Check back soon — new pieces are on the way.</span>
+      <strong>{t(locale, 'catalog.emptyTitle')}</strong>
+      <span>{t(locale, 'catalog.emptyBody')}</span>
     </p>
   )
 }
 
 <ul class="qiwu-grid qiwu-grid--4">
-  {model.products.map((card, i) => <ProductCard card={card} index={i} />)}
+  {model.products.map((card, i) => <ProductCard card={card} index={i} locale={locale} />)}
 </ul>
 
-<CatalogPagination model={model.pagination} class="qiwu-pagination" />
+<CatalogPagination model={model.pagination} class="qiwu-pagination" locale={locale} />

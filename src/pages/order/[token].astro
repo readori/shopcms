@@ -9,6 +9,10 @@ import { isAccessToken } from '../../features/ids/token.ts';
 import { resolveAccessToken } from '../../features/orders/guestAccess.ts';
 import { clearCart } from '../../features/cart/cart';
 import { catalogPath } from '../../features/settings/home';
+import { getLocale } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+
+const locale = getLocale(Astro.locals);
 
 // Guest access: new orders are addressed ONLY by their otk_ access token
 // (resolved through the registry); legacy orders keep their pre-cutover
@@ -44,33 +48,33 @@ const orderRef = order
 
 // Human label for the rail the order was paid on (NULL = legacy, hidden).
 const PAYMENT_LABELS: Record<string, string> = {
-  stripe: 'Card',
-  lightning: 'Lightning',
-  opennode: 'Bitcoin',
-  demo: 'Demo (no charge)',
+  stripe: t(locale, 'order.paid.stripe'),
+  lightning: t(locale, 'order.paid.lightning'),
+  opennode: t(locale, 'order.paid.opennode'),
+  demo: t(locale, 'order.paid.demo'),
 };
 const paymentLabel = order?.payment_method ? PAYMENT_LABELS[order.payment_method] ?? null : null;
 // The catalog is at / until the home page is pointed elsewhere.
 const shopHref = catalogPath(Astro.locals.settings?.homePage);
 ---
 
-<Layout title={order ? 'Order confirmed' : 'Confirming your order'}>
+<Layout title={order ? t(locale, 'order.confirmedTitle') : t(locale, 'order.confirmingTitle')} noindex>
   {
     order ? (
       <Fragment>
-        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">Thank you! Your order is confirmed.</h1>
+        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'order.thanks')}</h1>
         <p class="mb-6 text-sm text-muted">
-          Order #{orderRef}
-          {order.email && <Fragment> · a receipt is on its way to {order.email}</Fragment>}
+          {t(locale, 'order.number', { ref: orderRef ?? '' })}
+          {order.email && <Fragment>{t(locale, 'order.receipt', { email: order.email })}</Fragment>}
         </p>
 
         <div class="overflow-hidden rounded-lg border border-line bg-surface">
           <table class="w-full text-left text-sm">
             <thead class="bg-surface text-muted">
               <tr>
-                <th class="px-4 py-2 font-medium">Item</th>
-                <th class="px-4 py-2 font-medium">Qty</th>
-                <th class="px-4 py-2 font-medium">Total</th>
+                <th class="px-4 py-2 font-medium">{t(locale, 'order.item')}</th>
+                <th class="px-4 py-2 font-medium">{t(locale, 'order.qty')}</th>
+                <th class="px-4 py-2 font-medium">{t(locale, 'order.total')}</th>
               </tr>
             </thead>
             <tbody>
@@ -88,11 +92,11 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
         </div>
 
         <p class="mt-4 text-lg font-semibold">
-          Total: {formatPrice(order.amount_total_cents, order.currency)}
+          {t(locale, 'order.totalLine', { total: formatPrice(order.amount_total_cents, order.currency) })}
         </p>
         {items.some((item) => item.file_key) && isAccessToken(token) && (
           <section class="mt-8 rounded-lg border border-line bg-surface p-5">
-            <h2 class="font-serif text-2xl">Downloads</h2>
+            <h2 class="font-serif text-2xl">{t(locale, 'order.downloads')}</h2>
             <ul class="mt-3 space-y-3">
               {items.filter((item) => item.file_key && item.public_id).map((item) => (
                 <li class="flex flex-wrap items-center justify-between gap-3">
@@ -104,12 +108,12 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
                     )}
                   </span>
                   {order.refunded_cents >= order.amount_total_cents ? (
-                    <span class="text-sm text-muted">Unavailable after refund</span>
+                    <span class="text-sm text-muted">{t(locale, 'order.unavailableAfterRefund')}</span>
                   ) : (
                     <a
                       href={`/order/${token}/download/${item.public_id}`}
                       class="rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand hover:bg-brand-hover"
-                    >Download</a>
+                    >{t(locale, 'order.download')}</a>
                   )}
                 </li>
               ))}
@@ -117,31 +121,33 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
           </section>
         )}
         {paymentLabel && (
-          <p class="mt-1 text-sm text-muted">Paid with {paymentLabel}</p>
+          <p class="mt-1 text-sm text-muted">{t(locale, 'order.paidWith', { method: paymentLabel })}</p>
         )}
         {/* Amounts only — the internal note is for the merchant, not the buyer. */}
         {order.refunded_cents > 0 && (
           <p class="mt-2 text-sm text-muted">
             {order.refunded_cents >= order.amount_total_cents
-              ? `Refunded ${formatPrice(order.refunded_cents, order.currency)}.`
-              : `Refunded ${formatPrice(order.refunded_cents, order.currency)} — ${formatPrice(
-                  order.amount_total_cents - order.refunded_cents,
-                  order.currency,
-                )} still paid.`}
+              ? t(locale, 'order.refunded', { amount: formatPrice(order.refunded_cents, order.currency) })
+              : t(locale, 'order.refundedPartial', {
+                  amount: formatPrice(order.refunded_cents, order.currency),
+                  remaining: formatPrice(
+                    order.amount_total_cents - order.refunded_cents,
+                    order.currency,
+                  ),
+                })}
           </p>
         )}
         <a href={shopHref} class="mt-6 inline-block text-accent hover:underline">
-          &larr; Continue shopping
+          &larr; {t(locale, 'order.continue')}
         </a>
       </Fragment>
     ) : (
       <Fragment>
         {/* Order not recorded yet — poll until the webhook lands (no JS). */}
         <meta http-equiv="refresh" content="3" />
-        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">Confirming your order…</h1>
+        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'order.confirmingTitle')}…</h1>
         <p class="text-muted">
-          Your payment went through and we're recording your order. This page
-          refreshes automatically — it usually takes just a few seconds.
+          {t(locale, 'order.confirmingBody')}
         </p>
       </Fragment>
     )

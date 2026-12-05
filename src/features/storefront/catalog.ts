@@ -6,6 +6,8 @@ import { MAX_PUBLIC_PAGE, paginate, queryHref } from '../../pagination';
 import { addCacheTags, productCacheTags } from '../cache/tags';
 import type { ImageDelivery } from '../products/image';
 import { buildProductCard } from './productCard';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
+import { t } from '../i18n/t';
 import type {
   CatalogPageModel,
   StorefrontPaginationItem,
@@ -37,7 +39,12 @@ const CARD_SIZES = '(min-width: 1024px) 352px, calc(50vw - 36px)';
  * path renders the same list, which is a duplicate-URL question worth revisiting
  * separately rather than changing inside an extraction.
  */
-export function buildSortModel(base: string, sort: string, dir: 'asc' | 'desc'): StorefrontSortModel {
+export function buildSortModel(
+  base: string,
+  sort: string,
+  dir: 'asc' | 'desc',
+  locale: Locale = DEFAULT_LOCALE,
+): StorefrontSortModel {
   return {
     options: STORE_SORTS.map((option) => {
       const current = sort === option.sort;
@@ -45,7 +52,7 @@ export function buildSortModel(base: string, sort: string, dir: 'asc' | 'desc'):
       // natural direction (price ascending, newest descending).
       const nextDir = current ? (dir === 'asc' ? 'desc' : 'asc') : option.dir;
       return {
-        label: option.label,
+        label: t(locale, SORT_LABEL_KEYS[option.sort] ?? 'sort.newest'),
         href: queryHref(base, { sort: option.sort, dir: nextDir }),
         current,
         direction: current ? dir : null,
@@ -53,6 +60,12 @@ export function buildSortModel(base: string, sort: string, dir: 'asc' | 'desc'):
     }),
   };
 }
+
+const SORT_LABEL_KEYS: Record<string, 'sort.newest' | 'sort.price' | 'sort.name'> = {
+  newest: 'sort.newest',
+  price: 'sort.price',
+  name: 'sort.name',
+};
 
 /** Compact page list with gaps, e.g. 1 … 4 5 6 … 20. */
 function windowed(current: number, total: number): (number | null)[] {
@@ -115,6 +128,8 @@ export interface CatalogPageOptions {
   currency: string;
   eyebrow: string;
   heading: string;
+  /** Render language; defaults to English. */
+  locale?: Locale;
 }
 
 export async function loadCatalogPage(
@@ -141,7 +156,9 @@ export async function loadCatalogPage(
     productCacheTags(products.map((product) => product.public_id)),
   );
 
+  const locale = options.locale ?? DEFAULT_LOCALE;
   return {
+    locale,
     eyebrow: options.eyebrow,
     heading: options.heading,
     categories: childrenOf(categories, null).map((category) => ({
@@ -158,7 +175,7 @@ export async function loadCatalogPage(
         priority: index === 0,
       }),
     ),
-    sort: buildSortModel(options.base, sort, dir),
+    sort: buildSortModel(options.base, sort, dir, locale),
     pagination: buildPaginationModel(options.base, page, totalPages, sort, dir),
   };
 }

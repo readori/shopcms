@@ -27,6 +27,14 @@ import {
 import { addCacheTags, responseCacheTags } from './features/cache/tags';
 import { normalizeSearchQuery } from './features/search/query';
 import { isForbiddenFormOrigin } from './features/auth/formOrigin';
+import { isProtected } from './features/auth/protectedPath';
+import {
+  localeFromReferer,
+  localizeLocation,
+  resolveLocaleRequest,
+} from './features/i18n/request';
+import { localizeHref } from './features/i18n/href';
+import type { Locale } from './features/i18n/locales';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -55,20 +63,14 @@ import { isForbiddenFormOrigin } from './features/auth/formOrigin';
  * verification lives in features/auth/access.ts; session signing in
  * features/auth/session.ts.
  */
-function isProtected(pathname: string): boolean {
-  return (
-    pathname === '/admin' ||
-    pathname.startsWith('/admin/') ||
-    pathname === '/api/admin' ||
-    pathname.startsWith('/api/admin/')
-  );
-}
-
-async function gate(context: APIContext, next: MiddlewareNext): Promise<Response> {
+async function gate(
+  context: APIContext,
+  next: MiddlewareNext,
+  path: string,
+): Promise<Response> {
   // Runtime settings overlay (store name etc.) — only for HTML page requests, so
   // the storefront/admin can reflect wizard-set values without a redeploy. APIs and
   // static assets skip it (one indexed D1 read per page, not per asset/API call).
-  const path = context.url.pathname;
   const isDocument =
     !path.startsWith('/api/') &&
     !path.startsWith('/_') &&
@@ -155,7 +157,7 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
     }
   }
 
-  if (!isProtected(context.url.pathname)) return next();
+  if (!isProtected(path)) return next();
 
   // 1. Localhost dev has no Access edge — don't lock yourself out.
   if (import.meta.env.DEV) return next();
@@ -221,15 +223,102 @@ async function gate(context: APIContext, next: MiddlewareNext): Promise<Response
   return context.redirect('/admin/setup', 303);
 }
 
+/** Rebuild a response whose headers are immutable (redirects, cache hits). */
+function mutable(response: Response): Response {
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: new Headers(response.headers),
+  });
+}
+
+/**
+ * Give a non-default-locale response its prefix (ADR-001 §3): internal links and
+ * form targets in HTML, and a relative/same-origin `Location` on redirects. The
+ * decision logic is the pure localizeHref(); this only applies it.
+ */
+function localizeResponse(response: Response, locale: Locale, origin: string): Response {
+  if (locale === 'en') return response;
+
+  const location = response.headers.get('location');
+  if (response.status >= 300 && response.status < 400 && location) {
+    const localized = localizeLocation(location, locale, origin);
+    if (localized === location) return response;
+    try {
+      response.headers.set('location', localized);
+      return response;
+    } catch {
+      const rebuilt = mutable(response);
+      rebuilt.headers.set('location', localized);
+      return rebuilt;
+    }
+  }
+
+  const type = response.headers.get('content-type') ?? '';
+  // HTMLRewriter is a workerd global; absent under vitest/node, where the pure
+  // helpers are what's tested.
+  if (!type.includes('text/html') || typeof HTMLRewriter === 'undefined') return response;
+
+  const rewriteAttr = (attr: string) => ({
+    element(el: Element) {
+      const value = el.getAttribute(attr);
+      if (value === null) return;
+      const next = localizeHref(value, locale);
+      if (next !== value) el.setAttribute(attr, next);
+    },
+  });
+  const transformed = new HTMLRewriter()
+    // `hreflang` marks a link whose target language is explicit (the language
+    // switch), which must keep pointing at the other language.
+    .on('a[href]:not([hreflang])', rewriteAttr('href'))
+    .on('form[action]', rewriteAttr('action'))
+    // Buy now overrides the form action with formaction="/express".
+    .on('button[formaction]', rewriteAttr('formaction'))
+    .on('input[formaction]', rewriteAttr('formaction'))
+    .transform(response);
+  const headers = new Headers(transformed.headers);
+  headers.delete('content-length');
+  return new Response(transformed.body, {
+    status: transformed.status,
+    statusText: transformed.statusText,
+    headers,
+  });
+}
+
 async function route(context: APIContext, next: MiddlewareNext): Promise<Response> {
-  const path = context.url.pathname;
+  // Locale first, before anything can act on the path (ADR-001 §2). From here on
+  // `path` is the STRIPPED path: the admin gate, CSRF check, rate limits and
+  // cache policy/tags must never see `/zh/...`, or the prefix could bypass them.
+  const resolved = resolveLocaleRequest(context.url.pathname);
+  const path = resolved.path;
+  if (resolved.kind === 'not-found') {
+    return new Response('Not found', {
+      status: 404,
+      headers: { 'cache-control': responseCacheControl(path, 404, null) },
+    });
+  }
+  const locale: Locale =
+    resolved.kind === 'rewrite'
+      ? resolved.locale
+      : localeFromReferer(
+          context.request.method,
+          path,
+          context.request.headers.get('referer'),
+          context.url.origin,
+        );
+  context.locals.locale = locale;
+  // Rewrite (not redirect) to the unprefixed route. Astro's next(path) does not
+  // re-run middleware and keeps `locals`, so the prefix logic runs exactly once.
+  const rewriteTo = resolved.kind === 'rewrite' ? `${path}${context.url.search}` : null;
+  const forward: MiddlewareNext = (payload) => next(payload ?? rewriteTo ?? undefined);
+
   const productError = path.startsWith('/products/') && context.url.searchParams.has('error');
 
   let response = isForbiddenFormOrigin(context.request, context.url)
     ? new Response(`Cross-site ${context.request.method} form submissions are forbidden`, {
         status: 403,
       })
-    : await gate(context, next);
+    : await gate(context, forward, path);
 
   // Workers Caching heuristically stores headerless responses, so make every
   // response explicit: only allowlisted public successes/301s are shared.
@@ -269,7 +358,7 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
     }
   }
 
-  return response;
+  return localizeResponse(response, locale, context.url.origin);
 }
 
 // Response hardening for a store on a real domain. Applied to EVERY response.

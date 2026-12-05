@@ -1,5 +1,7 @@
 ---
 import type { StorefrontSortModel } from '../models';
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { t } from '../../i18n/t';
 
 /**
  * Sort controls. The hrefs arrive already built — including the direction flip
@@ -10,17 +12,20 @@ import type { StorefrontSortModel } from '../models';
 interface Props {
   model: StorefrontSortModel;
   class?: string;
+  /** Render language for the control's built-in labels. */
+  locale?: Locale;
 }
 
 const {
   model,
   class: className =
     'mb-8 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs uppercase tracking-widest text-muted',
+  locale = DEFAULT_LOCALE,
 } = Astro.props;
 ---
 
 <div class={className}>
-  <span>Sort</span>
+  <span>{t(locale, 'sort.label')}</span>
   {
     model.options.map((option) => (
       <a

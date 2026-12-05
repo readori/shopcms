@@ -1,6 +1,8 @@
 ---
 import type { StorefrontGalleryImage, StorefrontImage } from '../models';
 import StoreImage from './StoreImage.astro';
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { t } from '../../i18n/t';
 
 /**
  * The product hero: a snap-scrolling gallery when there is more than one image,
@@ -21,15 +23,20 @@ interface Props {
   soldOut: boolean;
   soldOutLabel?: string;
   class?: string;
+  /** Render language for the control's built-in labels. */
+  locale?: Locale;
 }
 
 const {
   images,
   hero,
   soldOut,
-  soldOutLabel = 'Sold out',
+  soldOutLabel,
   class: className = '',
+  locale = DEFAULT_LOCALE,
 } = Astro.props;
+const soldOutText = soldOutLabel ?? t(locale, 'product.soldOut');
+const imageCount = images.length;
 const hasGallery = images.length > 1;
 ---
 
@@ -42,7 +49,7 @@ const hasGallery = images.length > 1;
       <div
         data-hero-track
         role="region"
-        aria-label="Product images"
+        aria-label={t(locale, 'gallery.label')}
         tabindex="0"
         class="no-scrollbar relative flex snap-x snap-mandatory overflow-x-auto scroll-smooth rounded-lg bg-surface"
       >
@@ -64,7 +71,7 @@ const hasGallery = images.length > 1;
         ))}
         {soldOut && (
           <span class="absolute left-4 top-4 rounded-full bg-surface/90 px-3 py-1 text-xs uppercase tracking-widest text-muted ring-1 ring-line">
-            {soldOutLabel}
+            {soldOutText}
           </span>
         )}
       </div>
@@ -72,7 +79,7 @@ const hasGallery = images.length > 1;
         {images.map((image, index) => (
           <a
             href={`#pi-${image.anchor}`}
-            aria-label={`View image ${index + 1} of ${images.length}`}
+            aria-label={t(locale, 'gallery.viewImage', { n: index + 1, total: imageCount })}
             class="shrink-0 overflow-hidden rounded border border-line bg-surface transition hover:border-brand"
           >
             <img
@@ -100,7 +107,7 @@ const hasGallery = images.length > 1;
       />
       {soldOut && (
         <span class="absolute left-4 top-4 rounded-full bg-surface/90 px-3 py-1 text-xs uppercase tracking-widest text-muted ring-1 ring-line">
-          {soldOutLabel}
+          {soldOutText}
         </span>
       )}
     </div>

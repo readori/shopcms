@@ -1,6 +1,7 @@
 import type { MenuItem } from '../navigation/db';
 import { mediaUrl } from '../media/url';
 import type { StorefrontLink, StorefrontShellModel } from './models';
+import { DEFAULT_LOCALE, HREFLANG, HTML_LANG, LOCALE_SWITCH_LABEL, type Locale } from '../i18n/locales';
 
 /**
  * Builds the header/footer model.
@@ -28,6 +29,10 @@ export interface ShellInput {
   searchQuery: string;
   cartEnabled: boolean;
   accountsEnabled: boolean;
+  /** Render language; defaults to English. */
+  locale?: Locale;
+  /** Link to the other language; defaults to a bare switch to Chinese. */
+  localeSwitch?: StorefrontShellModel['localeSwitch'];
 }
 
 const toLink = (item: MenuItem): StorefrontLink => ({ text: item.text, href: item.href });
@@ -53,5 +58,12 @@ export function buildShellModel(input: ShellInput): StorefrontShellModel {
     search: { action: '/search', query: input.searchQuery },
     cart: { enabled: input.cartEnabled, href: '/cart' },
     account: { enabled: input.accountsEnabled, href: '/account' },
+    locale: input.locale ?? DEFAULT_LOCALE,
+    localeSwitch: input.localeSwitch ?? {
+      href: '/zh',
+      label: LOCALE_SWITCH_LABEL.zh,
+      hreflang: HREFLANG.zh,
+      lang: HTML_LANG.zh,
+    },
   };
 }

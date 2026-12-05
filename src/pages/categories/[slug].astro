@@ -23,6 +23,10 @@ import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
 import { buildSortModel } from '../../features/storefront/catalog';
 import { catalogPath } from '../../features/settings/home';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
+import { getLocale } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+
+const locale = getLocale(Astro.locals);
 
 const { slug } = Astro.params;
 const category = slug ? await getCategoryBySlug(env.DB, slug) : null;
@@ -76,7 +80,7 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
 
 <Layout title={category.name}>
   <nav class="mb-4 flex flex-wrap gap-x-2 text-xs uppercase tracking-widest text-faint">
-    <a href={shopHref} class="hover:text-brand">Shop</a>
+    <a href={shopHref} class="hover:text-brand">{t(locale, 'catalog.eyebrow')}</a>
     {
       trail.map((c) => (
         <span class="flex gap-x-2">
@@ -106,17 +110,17 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
     )
   }
 
-  <CatalogSort model={buildSortModel(base, sort, dir)} />
+  <CatalogSort model={buildSortModel(base, sort, dir, locale)} locale={locale} />
 
-  {products.length === 0 && <p class="text-muted">No products in this category yet.</p>}
+  {products.length === 0 && <p class="text-muted">{t(locale, 'category.empty')}</p>}
 
   <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
     {
       cards.map((card, i) => (
-        <ProductCard card={card} index={i} />
+        <ProductCard card={card} index={i} locale={locale} />
       ))
     }
   </ul>
 
-  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} locale={locale} />
 </Layout>

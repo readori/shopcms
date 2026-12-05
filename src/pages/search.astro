@@ -10,6 +10,10 @@ import { MAX_PUBLIC_PAGE, paginate, queryHref, requestedPage } from '../paginati
 import Pagination from '../components/Pagination.astro';
 import { normalizeSearchQuery } from '../features/search/query';
 import { addCacheTags, productCacheTags } from '../features/cache/tags';
+import { getLocale } from '../features/i18n/locales';
+import { t, tn } from '../features/i18n/t';
+
+const locale = getLocale(Astro.locals);
 
 const q = normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '');
 const PAGE_SIZE = 24;
@@ -63,11 +67,11 @@ const cards = products.map((product, i) =>
 const fillerCards = fillers.map((product) => buildProductCard(product, cardOptions));
 ---
 
-<Layout title={q ? `Search: ${q}` : 'Search'}>
+<Layout title={q ? t(locale, 'search.titleQuery', { q }) : t(locale, 'search.title')} noindex>
   <div class="mb-8">
-    <p class="text-xs uppercase tracking-[0.25em] text-muted">Search</p>
+    <p class="text-xs uppercase tracking-[0.25em] text-muted">{t(locale, 'search.title')}</p>
     <h1 class="mt-2 font-serif text-4xl tracking-tight sm:text-5xl">
-      {q ? q : 'Find something'}
+      {q ? q : t(locale, 'search.findSomething')}
     </h1>
   </div>
 
@@ -76,8 +80,8 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
       type="search"
       name="q"
       value={q}
-      placeholder="Search products…"
-      aria-label="Search products"
+      placeholder={t(locale, 'search.placeholder')}
+      aria-label={t(locale, 'search.label')}
       autofocus={!q}
       class="w-full border-0 border-b border-line bg-transparent px-1 py-2 text-base transition-colors focus:border-brand focus:outline-none"
     />
@@ -87,12 +91,12 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
     q &&
       (autoCorrected ? (
         <p class="mb-8 text-sm text-muted">
-          No matches for “{q}” — showing results for{' '}
-          <strong class="font-medium text-ink">{suggestion}</strong>.
+          {t(locale, 'search.corrected', { q })}{' '}
+          <strong class="font-medium text-ink">{suggestion}</strong>{t(locale, 'common.period')}
         </p>
       ) : products.length > 0 ? (
         <p class="mb-8 text-xs uppercase tracking-widest text-muted">
-          {total} result{total === 1 ? '' : 's'} for “{q}”
+          {tn(locale, 'search.results', total, { q })}
         </p>
       ) : null)
   }
@@ -101,7 +105,7 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
     products.length > 0 && (
       <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
         {cards.map((card, i) => (
-          <ProductCard card={card} index={i} />
+          <ProductCard card={card} index={i} locale={locale} />
         ))}
       </ul>
     )
@@ -111,11 +115,11 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
     fillers.length > 0 && (
       <>
         <p class="mb-8 mt-16 text-xs uppercase tracking-widest text-muted">
-          More from these categories
+          {t(locale, 'search.more')}
         </p>
         <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
           {fillerCards.map((card, i) => (
-            <ProductCard card={card} index={i} />
+            <ProductCard card={card} index={i} locale={locale} />
           ))}
         </ul>
       </>
@@ -124,9 +128,9 @@ const fillerCards = fillers.map((product) => buildProductCard(product, cardOptio
 
   {
     q && products.length === 0 && (
-      <p class="text-muted">No products match “{q}”. Try a different word.</p>
+      <p class="text-muted">{t(locale, 'search.none', { q })}</p>
     )
   }
 
-  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} locale={locale} />
 </Layout>

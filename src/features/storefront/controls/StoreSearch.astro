@@ -1,4 +1,7 @@
 ---
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { t } from '../../i18n/t';
+
 /**
  * The storefront search form. Owns the GET method, the `q` field name, the
  * search landmark role, and the accessible label — the parts that make search
@@ -16,6 +19,8 @@ interface Props {
   query: string;
   class?: string;
   inputClass?: string;
+  /** Render language for the control's built-in labels. */
+  locale?: Locale;
 }
 
 const DEFAULT_INPUT_CLASS =
@@ -26,6 +31,7 @@ const {
   query,
   class: className = '',
   inputClass = DEFAULT_INPUT_CLASS,
+  locale = DEFAULT_LOCALE,
 } = Astro.props;
 ---
 
@@ -34,8 +40,8 @@ const {
     type="search"
     name="q"
     value={query}
-    placeholder="Search"
-    aria-label="Search products"
+    placeholder={t(locale, 'search.placeholderShort')}
+    aria-label={t(locale, 'search.label')}
     class={inputClass}
   />
 </form>

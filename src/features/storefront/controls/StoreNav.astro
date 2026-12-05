@@ -1,5 +1,7 @@
 ---
 import type { StorefrontLink } from '../models';
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { t } from '../../i18n/t';
 
 /**
  * Merchant navigation: the inline row and its mobile disclosure.
@@ -19,12 +21,15 @@ interface Props {
    */
   class?: string;
   disclosureClass?: string;
+  /** Render language for the control's built-in labels. */
+  locale?: Locale;
 }
 
 const {
   links,
   class: inlineClass = 'hidden min-w-0 items-center gap-4 xl:flex xl:gap-6',
   disclosureClass = 'relative order-last xl:hidden',
+  locale = DEFAULT_LOCALE,
 } = Astro.props;
 ---
 
@@ -57,7 +62,7 @@ const {
        visually it belongs at the edge, past the store controls. */
     <details data-nav-disclosure class={disclosureClass}>
       <summary
-        aria-label="Menu"
+        aria-label={t(locale, 'nav.menu')}
         class="flex cursor-pointer list-none items-center hover:text-brand"
       >
         <svg

@@ -6,6 +6,19 @@ import { normalizeSearchQuery } from '../features/search/query';
 import { EMPTY_MENUS, visibleItems } from '../features/navigation/db';
 import { getEmailProvider } from '../features/email';
 import { buildShellModel } from '../features/storefront/shell';
+import {
+  HREFLANG,
+  HTML_LANG,
+  LOCALES,
+  LOCALE_SWITCH_LABEL,
+  OG_LOCALE,
+  getLocale,
+  localePrefix,
+  stripLocalePrefix,
+  type Locale,
+} from '../features/i18n/locales';
+import { pathInLocale } from '../features/i18n/href';
+import { t } from '../features/i18n/t';
 import StoreHeader from '#theme/Header.astro';
 import StoreFooter from '#theme/Footer.astro';
 import '../styles/global.css';
@@ -18,9 +31,13 @@ interface Props {
   /** Override the canonical URL. Used where two routes render the same content
    *  — the catalog is at both / and /products — so only one is indexable. */
   canonical?: string;
+  /** Private or thin pages (search, cart, checkout, account, order, pay, 404):
+   *  `noindex,follow` keeps them out of the index but lets crawlers follow links. */
+  noindex?: boolean;
 }
 
-const { title, description, image, canonical: canonicalOverride } = Astro.props;
+const { title, description, image, canonical: canonicalOverride, noindex = false } = Astro.props;
+const locale = getLocale(Astro.locals);
 const config = getConfig();
 const { features } = config;
 // Runtime override (set by the setup wizard) wins over the build-time default.
@@ -62,9 +79,35 @@ const query =
     ? normalizeSearchQuery(Astro.url.searchParams.get('q') ?? '')
     : '';
 
-const desc = (description ?? `Shop ${storeName}.`).slice(0, 160);
+const desc = (description ?? t(locale, 'layout.defaultDescription', { store: storeName })).slice(0, 160);
 const origin = publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN);
-const canonical = canonicalOverride ?? new URL(Astro.url.pathname, origin).href;
+// Middleware rewrites /zh/... to the unprefixed route, but strip defensively so
+// the alternates are right however the layout is reached.
+const basePath = stripLocalePrefix(Astro.url.pathname).path;
+// A page that canonicals to another route (the catalog at /products → /) pairs
+// its alternates with that canonical path, so each language canonicals to itself.
+const canonicalBase = canonicalOverride ? stripLocalePrefix(new URL(canonicalOverride, origin).pathname).path : basePath;
+const urlFor = (target: Locale, path: string) => new URL(pathInLocale(path, target), origin).href;
+const canonical = urlFor(locale, canonicalBase);
+const alternates = LOCALES.map((l) => ({ hreflang: HREFLANG[l], href: urlFor(l, canonicalBase) }));
+const otherLocale: Locale = locale === 'en' ? 'zh' : 'en';
+// Same page, other language; keeps the query so search/sort/pagination survive.
+const localeSwitch = {
+  href: pathInLocale(basePath, otherLocale) + Astro.url.search,
+  label: LOCALE_SWITCH_LABEL[otherLocale],
+  hreflang: HREFLANG[otherLocale],
+  lang: HTML_LANG[otherLocale],
+};
+// Client-side strings and the drawer fetch prefix travel as data attributes.
+// Only emitted for non-default locales, so default-locale markup is unchanged
+// (the scripts carry the English text as their fallback).
+const htmlData =
+  locale === 'en'
+    ? {}
+    : {
+        'data-locale-prefix': localePrefix(locale),
+        'data-i18n-link-copied': t(locale, 'share.linkCopied'),
+      };
 const ogImage = image ? new URL(image, origin).href : undefined;
 
 // The header and footer are store-owned, so they receive a model rather than
@@ -81,11 +124,13 @@ const shell = buildShellModel({
   searchQuery: query,
   cartEnabled,
   accountsEnabled: accountsOn,
+  locale,
+  localeSwitch,
 });
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={HTML_LANG[locale]} {...htmlData}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -100,18 +145,27 @@ const shell = buildShellModel({
     <title>{pageTitle}</title>
     <meta name="description" content={desc} />
     <link rel="canonical" href={canonical} />
+    {alternates.map((alt) => <link rel="alternate" hreflang={alt.hreflang} href={alt.href} />)}
+    <link rel="alternate" hreflang="x-default" href={urlFor('en', canonicalBase)} />
+    {noindex && <meta name="robots" content="noindex,follow" />}
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={storeName} />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={desc} />
     <meta property="og:url" content={canonical} />
+    <meta property="og:locale" content={OG_LOCALE[locale]} />
+    {LOCALES.filter((l) => l !== locale).map((l) => (
+      <meta property="og:locale:alternate" content={OG_LOCALE[l]} />
+    ))}
     {ogImage && <meta property="og:image" content={ogImage} />}
 
     <meta name="twitter:card" content={ogImage ? 'summary_large_image' : 'summary'} />
     <meta name="twitter:title" content={pageTitle} />
     <meta name="twitter:description" content={desc} />
     {ogImage && <meta name="twitter:image" content={ogImage} />}
+
+    <slot name="head" />
 
     {/* Progressive image reveal, site-wide. The marker class is added in <head>,
         before any image markup is parsed, so incomplete images start on their
@@ -146,7 +200,7 @@ const shell = buildShellModel({
       class="invisible pointer-events-none fixed inset-0 z-40"
       role="dialog"
       aria-modal="true"
-      aria-label="Cart"
+      aria-label={t(locale, 'layout.cart')}
     >
       <div data-cart-backdrop class="absolute inset-0 bg-black/30 opacity-0 transition-opacity duration-300"></div>
       <aside
@@ -154,7 +208,7 @@ const shell = buildShellModel({
         class="absolute right-0 top-0 flex h-full w-full max-w-md translate-x-full flex-col bg-paper shadow-xl transition-transform duration-300"
       >
         <div class="flex items-center justify-between border-b border-line px-6 py-5">
-          <h2 class="font-serif text-2xl tracking-tight">Your cart</h2>
+          <h2 class="font-serif text-2xl tracking-tight">{t(locale, 'layout.yourCart')}</h2>
           {/* 44px box, not a bare glyph: the hit area was only as big as the
               × itself, which is well under the 44×44 minimum for a touch target
               — and this is the primary way out of a full-height mobile drawer.
@@ -163,7 +217,7 @@ const shell = buildShellModel({
           <button
             type="button"
             data-cart-close
-            aria-label="Close cart"
+            aria-label={t(locale, 'layout.closeCart')}
             class="-mr-2 flex h-11 w-11 items-center justify-center rounded-md text-3xl leading-none text-faint transition-colors hover:bg-surface hover:text-brand"
           >
             &times;
@@ -233,8 +287,11 @@ const shell = buildShellModel({
           document.body.style.overflow = '';
           setTimeout(() => drawer.classList.add('invisible', 'pointer-events-none'), 300);
         };
+        // zh pages fetch the zh partial (its links and labels are localized
+        // server-side); '' on the default locale.
+        const localePrefix = document.documentElement.dataset.localePrefix || '';
         const refresh = async () => {
-          const html = await fetch('/partials/cart', { headers: { 'X-Partial': '1' } }).then((r) =>
+          const html = await fetch(`${localePrefix}/partials/cart`, { headers: { 'X-Partial': '1' } }).then((r) =>
             r.text(),
           );
           if (body) body.innerHTML = html;
@@ -268,7 +325,7 @@ const shell = buildShellModel({
           if (form.hasAttribute('data-fullpage')) return;
           if (e.submitter instanceof HTMLElement && e.submitter.hasAttribute('data-fullpage'))
             return;
-          if (location.pathname === '/cart') return;
+          if (location.pathname === `${localePrefix}/cart`) return;
           e.preventDefault();
           await fetch('/api/cart', {
             method: 'POST',

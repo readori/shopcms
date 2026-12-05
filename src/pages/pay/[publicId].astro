@@ -14,6 +14,10 @@ import {
   settleDemoCheckout,
   settleLightningOnLoad,
 } from '../../features/payments/checkout/settle';
+import { getLocale } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+
+const locale = getLocale(Astro.locals);
 
 // Single "complete your payment" entry point for the self-rendered rails. The
 // URL carries the guest access token for new checkouts (resolved through the
@@ -92,19 +96,19 @@ if (
 const lightningExpired = isLightning && payExpired;
 
 const { storeName } = getConfig();
-const title = isDemo ? 'Demo checkout' : 'Pay with Lightning';
+const title = isDemo ? t(locale, 'pay.demo.label') : t(locale, 'pay.lightning.title');
 const description = isDemo
-  ? `Simulated checkout for ${storeName}.`
-  : `Pay ${storeName} with Bitcoin Lightning.`;
+  ? t(locale, 'pay.demo.description', { store: storeName })
+  : t(locale, 'pay.lightning.description', { store: storeName });
 ---
 
-<Layout title={title} description={description}>
+<Layout title={title} description={description} noindex>
   {isDemo && payExpired && (
     <Fragment>
-      <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">Checkout expired</h1>
-      <p class="text-muted">This demo checkout has expired. Please start a new one.</p>
+      <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'pay.expiredTitle')}</h1>
+      <p class="text-muted">{t(locale, 'pay.expiredBody')}</p>
     </Fragment>
   )}
-  {isDemo && !payExpired && <DemoCheckout pending={pending} declined={declined} />}
-  {isLightning && <LightningPay pending={pending} expired={lightningExpired} />}
+  {isDemo && !payExpired && <DemoCheckout pending={pending} declined={declined} locale={locale} />}
+  {isLightning && <LightningPay pending={pending} expired={lightningExpired} locale={locale} />}
 </Layout>

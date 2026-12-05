@@ -10,6 +10,10 @@ import { guestOrderUrl } from '../../features/orders/guestAccess.ts';
 import { paginate, queryHref } from '../../pagination';
 import Pagination from '../../components/Pagination.astro';
 import { catalogPath } from '../../features/settings/home';
+import { getLocale } from '../../features/i18n/locales';
+import { statusLabel, t } from '../../features/i18n/t';
+
+const locale = getLocale(Astro.locals);
 
 if (!(await accountsEnabled())) return Astro.redirect('/', 303);
 const email = await getCustomerEmail(Astro.cookies);
@@ -37,18 +41,18 @@ const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
 const shopHref = catalogPath(Astro.locals.settings?.homePage);
 ---
 
-<Layout title="Your account">
+<Layout title={t(locale, 'account.title')} noindex>
   <div class="mx-auto max-w-2xl">
     <div class="mb-6 flex items-center justify-between">
-      <h1 class="font-serif text-3xl tracking-tight sm:text-4xl">Your orders</h1>
-      <a href="/account/logout" class="text-sm font-medium text-accent">Sign out</a>
+      <h1 class="font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'account.orders')}</h1>
+      <a href="/account/logout" class="text-sm font-medium text-accent">{t(locale, 'account.signOut')}</a>
     </div>
-    <p class="mb-6 text-sm text-muted">Signed in as {email}</p>
+    <p class="mb-6 text-sm text-muted">{t(locale, 'account.signedInAs', { email })}</p>
 
     {
       orders.length === 0 ? (
         <p class="rounded-lg border border-line bg-surface px-4 py-6 text-center text-sm text-muted">
-          No orders yet. <a href={shopHref} class="font-medium text-accent">Start shopping →</a>
+          {t(locale, 'account.noOrders')} <a href={shopHref} class="font-medium text-accent">{t(locale, 'account.startShopping')}</a>
         </p>
       ) : (
         <ul class="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface">
@@ -57,11 +61,11 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
               <div>
                 {orderLinks.get(o.id) ? (
                   <a href={orderLinks.get(o.id)} class="font-medium text-ink hover:text-accent">
-                    Order #{orderReference(o.public_id, o.id, orderCfg)}
+                    {t(locale, 'account.orderNo', { ref: orderReference(o.public_id, o.id, orderCfg) })}
                   </a>
                 ) : (
                   <span class="font-medium text-ink">
-                    Order #{orderReference(o.public_id, o.id, orderCfg)}
+                    {t(locale, 'account.orderNo', { ref: orderReference(o.public_id, o.id, orderCfg) })}
                   </span>
                 )}
                 <div class="text-xs text-faint">{formatDate(o.created_at, undefined, timeZone)}</div>
@@ -70,8 +74,8 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
                 <div class="tabular-nums">{formatPrice(o.amount_total_cents, o.currency)}</div>
                 <div class="text-xs capitalize text-faint">
                   {o.refunded_cents > 0 && o.refunded_cents < o.amount_total_cents
-                    ? 'Partially refunded'
-                    : o.status}
+                    ? t(locale, 'status.partially_refunded')
+                    : statusLabel(locale, o.status)}
                 </div>
               </div>
             </li>
@@ -79,6 +83,6 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
         </ul>
       )
     }
-    <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+    <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} locale={locale} />
   </div>
 </Layout>

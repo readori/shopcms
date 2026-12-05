@@ -1,3 +1,5 @@
+import type { Locale } from '../i18n/locales';
+
 /**
  * Presentation models for store-owned templates.
  *
@@ -79,6 +81,12 @@ export interface StorefrontShellModel {
   search: { action: string; query: string };
   cart: { enabled: boolean; href: string };
   account: { enabled: boolean; href: string };
+  /** The language this page is rendered in. Templates pass it to `t()` and to
+   *  the controls' `locale` prop; they never read request state for it. */
+  locale: Locale;
+  /** Link to the same page in the other language. `lang`/`hreflang` are the
+   *  target's BCP 47 tag (the link text is in that language). */
+  localeSwitch: { href: string; label: string; hreflang: string; lang: string };
 }
 
 /** One sort control. `current` marks the field the list is ordered by; clicking
@@ -120,6 +128,8 @@ export interface StorefrontPaginationModel {
  * URL stays clean and cacheable.
  */
 export interface CatalogPageModel {
+  /** Render language; templates default to English when absent. */
+  locale?: Locale;
   eyebrow: string;
   heading: string;
   categories: StorefrontLink[];
@@ -196,6 +206,8 @@ export interface ProductSeoModel {
 }
 
 export interface ProductDetailModel {
+  /** Render language; templates default to English when absent. */
+  locale?: Locale;
   id: string;
   name: string;
   /** Raw Markdown source (also what the catalog API returns). */

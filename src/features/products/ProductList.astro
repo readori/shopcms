@@ -3,6 +3,8 @@ import { env } from 'cloudflare:workers';
 import Catalog from '#theme/Catalog.astro';
 import { loadCatalogPage } from '../storefront/catalog';
 import { getConfig } from '../../config';
+import { getLocale } from '../i18n/locales';
+import { t } from '../i18n/t';
 
 /**
  * The catalog list. Mounted at `/` and at `/products` — the store needs a URL
@@ -20,7 +22,8 @@ interface Props {
   heading?: string;
 }
 
-const { eyebrow = 'Shop', heading = 'All products' } = Astro.props;
+const locale = getLocale(Astro.locals);
+const { eyebrow = t(locale, 'catalog.eyebrow'), heading = t(locale, 'catalog.heading') } = Astro.props;
 
 const model = await loadCatalogPage(env.DB, {
   base: Astro.url.pathname,
@@ -31,6 +34,7 @@ const model = await loadCatalogPage(env.DB, {
   delivery: Astro.locals.settings?.imageDelivery,
   eyebrow,
   heading,
+  locale,
 });
 ---
 
