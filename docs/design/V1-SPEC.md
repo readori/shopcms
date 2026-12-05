@@ -65,3 +65,8 @@ prefers-reduced-motion: reduce 时所有过渡 ≤ 1ms 或改为淡入。
 - 文案暂沿用上游英文（Sold out / Low stock / Sort 等），中文化单独排期。
 - **QA 第 2 轮结论：通过。** 16 个页面×宽度 axe 无 serious/critical，焦点全部可见，可点击盒全部 ≥ 48。接受的残留：`/search` 桌面端 `landmark-unique`（moderate，页头与页面各有一个 role=search；`StoreSearch` 不接受命名属性，需上游改）；变体 radio 视觉 20×20 但由 48 高的 label 承担点击；购物车空状态「Continue shopping」为句内行内链接（WCAG 例外）。图标按钮的 `font-size:0` 隐藏文字保留（文字是上游控件里的裸文本节点），可访问名称仍在。
 - **字体（用户决定采用霞鹜开源字体）**：展示/标题角色（display、headline、Logo、eyebrow）使用 **LXGW WenKai 霞鹜文楷 Bold**（SIL OFL 1.1），由固定版本的 `lxgw-wenkai-webfont@1.7.0` 自托管：97 个 unicode-range 分片（单片 ≤ 68 KB，`font-display: swap`，`/_astro/` 不可变缓存），只加载页面用到的字。只发 Bold 一个字重（V1 衬线角色都是 600 → 700），@font-face CSS 增加约 31 KB gzip。正文、标签、价格仍用系统无衬线栈。许可证随站点发布在 `/licenses/LXGW-WenKai-OFL.txt`。霞鹜新晰黑 / 新致宋为 IPA 许可，不采用。
+
+## 6. 里程碑 2 验收（双语 + 底部导航 + 抽屉 + 首页）
+- **QA（总指挥复核）**：9 个页面 × en/zh × 1440/390 = 36 次运行，axe 无 serious/critical，可点击盒全部 ≥ 48，Tab 焦点全部可见；`lang`、hreflang（en / zh-Hans / x-default）、按语言 canonical、noindex（search/cart/checkout/account/order/pay/404）正确；中文页站内链接全部带 `/zh`（唯一例外是指向英文的语言切换）。
+- **实验室性能**（390px、4× CPU、约 1.6 Mbps / 150 ms、冷缓存、3 次中位数，本地预览）：LCP 0.78–1.03 s，CLS 0，客户端 JS 0 KB；中文页加载 4–7 个文楷分片（170–330 KB），因 `font-display: swap` 不影响 LCP。真实图片上线后需复测（真实 CDN 与商品图会改变结果）。
+- **裁决**：商品/品类/订单/支付页找不到资源时改为渲染品牌化 404（随语言），不再是纯文本；`test:storefront-equivalence` 的快照只对应上游 default 主题，保持不变，不纳入本店门禁。

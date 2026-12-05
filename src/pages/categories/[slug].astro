@@ -23,7 +23,7 @@ import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
 import { buildSortModel } from '../../features/storefront/catalog';
 import { catalogPath } from '../../features/settings/home';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
-import { getLocale } from '../../features/i18n/locales';
+import { getLocale, localePrefix } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
 
 const locale = getLocale(Astro.locals);
@@ -32,7 +32,10 @@ const { slug } = Astro.params;
 const category = slug ? await getCategoryBySlug(env.DB, slug) : null;
 
 if (!category) {
-  return new Response('Not found', { status: 404 });
+  // Branded 404 (404.astro sets the status) rather than bare text. A page-level
+// rewrite re-runs middleware, so keep the locale prefix: /zh/404 is not
+// localizable and the middleware renders the 404 page in Chinese.
+  return Astro.rewrite(`${localePrefix(locale)}/404`);
 }
 
 const { sort, dir } = parseStoreSortQuery(

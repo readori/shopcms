@@ -6,7 +6,7 @@ import { loadProductDetail } from '../../features/storefront/productDetail';
 import { getConfig } from '../../config';
 import { publicOrigin } from '../../features/http/origin';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
-import { getLocale } from '../../features/i18n/locales';
+import { getLocale, localePrefix } from '../../features/i18n/locales';
 
 const locale = getLocale(Astro.locals);
 
@@ -24,7 +24,10 @@ const loaded = await loadProductDetail(env.DB, {
 // Status, metadata, JSON-LD, and cache tagging stay with the route: none of
 // them is a presentation decision, and all of them are easy to break silently.
 if (loaded.status === 'not_found') {
-  return new Response('Not found', { status: 404 });
+  // Branded 404 (404.astro sets the status) rather than bare text. A page-level
+// rewrite re-runs middleware, so keep the locale prefix: /zh/404 is not
+// localizable and the middleware renders the 404 page in Chinese.
+  return Astro.rewrite(`${localePrefix(locale)}/404`);
 }
 
 const { model, purchase, seo } = loaded;

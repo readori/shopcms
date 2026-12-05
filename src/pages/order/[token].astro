@@ -9,7 +9,7 @@ import { isAccessToken } from '../../features/ids/token.ts';
 import { resolveAccessToken } from '../../features/orders/guestAccess.ts';
 import { clearCart } from '../../features/cart/cart';
 import { catalogPath } from '../../features/settings/home';
-import { getLocale } from '../../features/i18n/locales';
+import { getLocale, localePrefix } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
 
 const locale = getLocale(Astro.locals);
@@ -26,7 +26,10 @@ if (token && isAccessToken(token)) {
 } else if (token && isLegacyPublicId(token)) {
   order = await getOrderByPublicId(env.DB, token);
 } else if (token) {
-  return new Response('Not found', { status: 404 });
+  // Branded 404 (404.astro sets the status) rather than bare text. A page-level
+// rewrite re-runs middleware, so keep the locale prefix: /zh/404 is not
+// localizable and the middleware renders the 404 page in Chinese.
+  return Astro.rewrite(`${localePrefix(locale)}/404`);
 }
 
 // This page carries a capability URL: never cache it, never leak it in referrers.

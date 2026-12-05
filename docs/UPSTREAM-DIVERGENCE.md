@@ -34,3 +34,5 @@
 | `src/middleware.ts`（返工 1） | `isForbiddenFormOrigin` 改用剥离前缀后的 URL（`strippedUrl`），使 `/zh/pay/otk_…` 保留 `/pay/<token>` 免 Origin 例外；`/zh` 下白名单外的路径改写到 `/404` 渲染带品牌的中文 404（不经 gate，仍返回 404） | 代码审查：前缀不能改变任何按路径判断的安全决定 |
 | `src/layouts/Layout.astro`（返工 1） | 语言切换：路径不在白名单或页面是 404 时指向另一语言首页，且不带 `error`/`canceled` 一次性参数；此时不输出 hreflang 备选 | 避免切换到不存在的页面、避免带上过期的提示参数 |
 | `scripts/check-themes.mjs`（返工 1） | 模板可导入的 i18n 文件改为显式清单（t、locales、href、messages/*） | 收窄边界，`request.ts` 等不对模板开放 |
+| `src/pages/{products/[slug],categories/[slug],order/[token],pay/[publicId]}.astro` | 未找到时改写到 `${localePrefix}/404`（代替纯文本 `Not found`） | 品牌化、可本地化的 404（有 lang/title，axe 合规）；状态码仍为 404 |
+| `src/pages/404.astro` | 两个链接加 `inline-flex min-h-12 items-center` | 可点击盒 ≥ 48px（V1-SPEC §3） |

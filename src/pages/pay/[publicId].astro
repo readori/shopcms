@@ -14,7 +14,7 @@ import {
   settleDemoCheckout,
   settleLightningOnLoad,
 } from '../../features/payments/checkout/settle';
-import { getLocale } from '../../features/i18n/locales';
+import { getLocale, localePrefix } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
 
 const locale = getLocale(Astro.locals);
@@ -33,7 +33,10 @@ if (guestParam && isAccessToken(guestParam)) {
 } else if (guestParam && isLegacyPublicId(guestParam)) {
   orderPublicId = guestParam;
 }
-if (!orderPublicId) return new Response('Not found', { status: 404 });
+// Branded 404 (404.astro sets the status) rather than bare text. A page-level
+// rewrite re-runs middleware, so keep the locale prefix: /zh/404 is not
+// localizable and the middleware renders the 404 page in Chinese.
+if (!orderPublicId) return Astro.rewrite(`${localePrefix(locale)}/404`);
 
 // Capability URL: never cache, never leak in referrers.
 Astro.response.headers.set('cache-control', 'private, no-store');
@@ -47,7 +50,7 @@ if (await getOrderByPublicId(env.DB, orderPublicId)) {
 }
 
 const pending = await getPendingByPublicId(env.DB, orderPublicId);
-if (!pending) return new Response('Not found', { status: 404 });
+if (!pending) return Astro.rewrite(`${localePrefix(locale)}/404`);
 
 const isDemo = pending.backend === 'demo';
 const isLightning = pending.backend === 'lnbits' || pending.backend === 'phoenixd';
