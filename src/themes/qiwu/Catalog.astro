@@ -24,15 +24,77 @@ interface Props {
 
 const { model } = Astro.props;
 const locale = model.locale ?? 'en';
+
+// The model carries no path, but every sort link is built from the route's own
+// path, so `/` (or `/zh`) vs `/products` is readable from it. The hero is for the
+// store's front door only: home, first page.
+const sortPath = model.sort.options[0]
+  ? new URL(model.sort.options[0].href, 'https://x.invalid').pathname.replace(/^\/zh(?=\/|$)/, '') || '/'
+  : '';
+const isHome = sortPath === '/' && model.pagination.page === 1;
+const firstCategory = model.categories[0];
+const tileTones = ['primary', 'promo', 'sage', 'sand'];
 ---
+
+{
+  isHome && (
+    <>
+      <section class="qiwu-hero" aria-labelledby="qiwu-hero-title">
+        <div class="qiwu-hero__body">
+          <p class="qiwu-eyebrow">{t(locale, 'home.eyebrow')}</p>
+          <h1 id="qiwu-hero-title" class="qiwu-hero__title">{t(locale, 'home.heading')}</h1>
+          <p class="qiwu-hero__sub">{t(locale, 'home.sub')}</p>
+          <div class="qiwu-hero__actions">
+            <a href="/products" class="qiwu-btn qiwu-btn--filled">{t(locale, 'home.ctaShop')}</a>
+            {firstCategory && (
+              <a href={firstCategory.href} class="qiwu-btn qiwu-btn--outlined">
+                {t(locale, 'home.ctaCategory', { name: firstCategory.text })}
+              </a>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <ul class="qiwu-values">
+        {['handmade', 'packed', 'easy'].map((key) => (
+          <li class={`qiwu-values__item qiwu-values__item--${key}`}>
+            <strong>{t(locale, `home.value.${key}.title` as any)}</strong>
+            <span>{t(locale, `home.value.${key}.body` as any)}</span>
+          </li>
+        ))}
+      </ul>
+
+      {model.categories.length > 0 && (
+        <section class="qiwu-tiles" aria-labelledby="qiwu-tiles-title">
+          <h2 id="qiwu-tiles-title" class="qiwu-section-title">{t(locale, 'home.categories')}</h2>
+          <ul>
+            {model.categories.map((category, i) => (
+              <li>
+                <a href={category.href} class={`qiwu-tile qiwu-tile--${tileTones[i % tileTones.length]}`}>
+                  {category.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  )
+}
 
 <div class="mb-8 md:mb-10">
   <p class="qiwu-eyebrow">{model.eyebrow}</p>
-  <h1 class="qiwu-h1 qiwu-brush">{model.heading}</h1>
+  {
+    isHome ? (
+      <h2 class="qiwu-h1 qiwu-brush">{model.heading}</h2>
+    ) : (
+      <h1 class="qiwu-h1 qiwu-brush">{model.heading}</h1>
+    )
+  }
 </div>
 
 {
-  model.categories.length > 0 && (
+  !isHome && model.categories.length > 0 && (
     <nav aria-label={t(locale, 'catalog.categories')} class="qiwu-chips mb-8">
       {model.categories.map((category) => (
         <a href={category.href} class="qiwu-chip">

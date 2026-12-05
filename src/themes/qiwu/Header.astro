@@ -21,6 +21,26 @@ interface Props {
 
 const { model } = Astro.props;
 const locale = model.locale;
+
+// The shell exposes no path, but the language-switch link is the same page in the
+// other language, so its pathname is the current path (minus any locale prefix).
+// That gives the bottom bar its active state without reading request state.
+const switchPath = new URL(model.localeSwitch.href, 'https://x.invalid').pathname;
+const path = switchPath.replace(/^\/zh(?=\/|$)/, '') || '/';
+const inSection = (root: string) => path === root || path.startsWith(`${root}/`);
+// Checkout/payment flows stay focused: no bottom bar there.
+const hideBottomNav = ['/checkout', '/express', '/pay', '/order'].some(inSection);
+const bottomItems = [
+  { key: 'home', href: '/', label: t(locale, 'nav.home'), current: path === '/' },
+  { key: 'shop', href: '/products', label: t(locale, 'nav.shop'), current: inSection('/products') || inSection('/categories') },
+  { key: 'search', href: model.search.action, label: t(locale, 'nav.search'), current: inSection('/search') },
+  ...(model.cart.enabled
+    ? [{ key: 'cart', href: model.cart.href, label: t(locale, 'nav.cart'), current: inSection('/cart'), open: true }]
+    : []),
+  ...(model.account.enabled
+    ? [{ key: 'account', href: model.account.href, label: t(locale, 'nav.account'), current: inSection('/account') }]
+    : []),
+];
 ---
 
 {/* Announcement bar. Deliberately NOT fixed: the header below is sticky, so a
@@ -68,18 +88,15 @@ const locale = model.locale;
         disclosureClass="qiwu-disclosure"
         locale={locale}
       />
-      {/* Search input is hidden on small screens; give them a link to the search page. */}
-      {/* Language switch: a plain link to the same page in the other language. Unstyled
-          on purpose (frontend-dev owns the look); the inline box only guarantees the
-          48x48 hit area. hreflang makes the response rewriter leave its href alone. */}
+      {/* Language switch: a plain link to the same page in the other language.
+          hreflang makes the response rewriter leave its href alone. */}
       <a
         href={model.localeSwitch.href}
         hreflang={model.localeSwitch.hreflang}
         lang={model.localeSwitch.lang}
-        class="qiwu-icon-btn qiwu-lang"
-        style="display:inline-flex;align-items:center;justify-content:center;min-width:48px;min-height:48px"
-        >{model.localeSwitch.label}</a
+        class="qiwu-icon-btn qiwu-lang">{model.localeSwitch.label}</a
       >
+      {/* Search input is hidden on small screens; give them a link to the search page. */}
       <a href={model.search.action} class="qiwu-icon qiwu-icon--search-link">{t(locale, 'nav.search')}</a>
       {model.cart.enabled && <StoreCartControl href={model.cart.href} class="qiwu-icon qiwu-icon--bag" locale={locale} />}
       {model.account.enabled && <StoreAccountControl
@@ -90,3 +107,23 @@ const locale = model.locale;
     </nav>
   </div>
 </header>
+
+{/* Mobile bottom navigation (compact widths only, see tokens.css). The header's
+    cart control stays the one that carries the live count badge. */}
+{
+  !hideBottomNav && (
+    <nav aria-label={t(locale, 'nav.bottom')} class="qiwu-bottom-nav">
+      {bottomItems.map((item) => (
+        <a
+          href={item.href}
+          class={`qiwu-bottom-nav__item qiwu-bottom-nav__item--${item.key}`}
+          aria-current={item.current ? 'page' : undefined}
+          data-cart-open={item.key === 'cart' ? '' : undefined}
+        >
+          <span class="qiwu-bottom-nav__icon" aria-hidden="true"></span>
+          <span class="qiwu-bottom-nav__label">{item.label}</span>
+        </a>
+      ))}
+    </nav>
+  )
+}
