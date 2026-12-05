@@ -13,6 +13,7 @@ import {
   LOCALE_SWITCH_LABEL,
   OG_LOCALE,
   getLocale,
+  isLocalizablePath,
   localePrefix,
   stripLocalePrefix,
   type Locale,
@@ -89,11 +90,19 @@ const basePath = stripLocalePrefix(Astro.url.pathname).path;
 const canonicalBase = canonicalOverride ? stripLocalePrefix(new URL(canonicalOverride, origin).pathname).path : basePath;
 const urlFor = (target: Locale, path: string) => new URL(pathInLocale(path, target), origin).href;
 const canonical = urlFor(locale, canonicalBase);
-const alternates = LOCALES.map((l) => ({ hreflang: HREFLANG[l], href: urlFor(l, canonicalBase) }));
+// A page with no other-language twin (the 404, anything off the allowlist) must
+// not advertise one: its switch goes to the other language's home instead.
+const hasTwin = Astro.response.status !== 404 && isLocalizablePath(basePath);
+const alternates = !hasTwin ? [] : LOCALES.map((l) => ({ hreflang: HREFLANG[l], href: urlFor(l, canonicalBase) }));
 const otherLocale: Locale = locale === 'en' ? 'zh' : 'en';
 // Same page, other language; keeps the query so search/sort/pagination survive.
+// One-shot flash params are dropped: they describe the last action, not the page.
+const FLASH_PARAMS = ['error', 'canceled'];
+const switchQuery = new URLSearchParams(Astro.url.searchParams);
+for (const name of FLASH_PARAMS) switchQuery.delete(name);
+const switchSearch = switchQuery.size > 0 ? `?${switchQuery}` : '';
 const localeSwitch = {
-  href: pathInLocale(basePath, otherLocale) + Astro.url.search,
+  href: hasTwin ? pathInLocale(basePath, otherLocale) + switchSearch : pathInLocale('/', otherLocale),
   label: LOCALE_SWITCH_LABEL[otherLocale],
   hreflang: HREFLANG[otherLocale],
   lang: HTML_LANG[otherLocale],
@@ -146,7 +155,7 @@ const shell = buildShellModel({
     <meta name="description" content={desc} />
     <link rel="canonical" href={canonical} />
     {alternates.map((alt) => <link rel="alternate" hreflang={alt.hreflang} href={alt.href} />)}
-    <link rel="alternate" hreflang="x-default" href={urlFor('en', canonicalBase)} />
+    {hasTwin && <link rel="alternate" hreflang="x-default" href={urlFor('en', canonicalBase)} />}
     {noindex && <meta name="robots" content="noindex,follow" />}
 
     <meta property="og:type" content="website" />

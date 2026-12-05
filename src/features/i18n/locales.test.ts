@@ -68,6 +68,8 @@ describe('isLocalizablePath', () => {
     '/express',
     '/payment-setup',
     '/404',
+    '/products/',
+    '/cart/',
   ])('allows %s', (path) => {
     expect(isLocalizablePath(path)).toBe(true);
   });
@@ -85,7 +87,6 @@ describe('isLocalizablePath', () => {
     '/cdn-cgi/trace',
     '/licenses/x.txt',
     '/productsx',
-    '/products/',
     '/order/',
     '/zh/products',
     '',
@@ -97,6 +98,8 @@ describe('isLocalizablePath', () => {
     '/products/%2e%2e/admin',
     '/products/a%2Fb',
     '/products/a%5cb',
+    '/products/%252e%252e/admin',
+    '/%2561dmin',
     '/products\\x',
     '/%61dmin',
   ])('rejects %s', (path) => {

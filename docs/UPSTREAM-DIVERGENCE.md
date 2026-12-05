@@ -31,3 +31,6 @@
 | `src/pages/account/index.astro`、`src/pages/account/login.astro` | 文案、订单状态走 `t()`；`noindex` | 同上 |
 | `src/pages/order/[token].astro`、`src/pages/pay/[publicId].astro` | 文案走 `t()`；`noindex`；pay 把 locale 传给两个支付视图 | 同上 |
 | `src/features/payments/checkout/DemoCheckout.astro`、`LightningPay.astro` | 新增可选 `locale` prop，文案走 `t()`；复制按钮的"已复制"来自 `data-copied` | 同上 |
+| `src/middleware.ts`（返工 1） | `isForbiddenFormOrigin` 改用剥离前缀后的 URL（`strippedUrl`），使 `/zh/pay/otk_…` 保留 `/pay/<token>` 免 Origin 例外；`/zh` 下白名单外的路径改写到 `/404` 渲染带品牌的中文 404（不经 gate，仍返回 404） | 代码审查：前缀不能改变任何按路径判断的安全决定 |
+| `src/layouts/Layout.astro`（返工 1） | 语言切换：路径不在白名单或页面是 404 时指向另一语言首页，且不带 `error`/`canceled` 一次性参数；此时不输出 hreflang 备选 | 避免切换到不存在的页面、避免带上过期的提示参数 |
+| `scripts/check-themes.mjs`（返工 1） | 模板可导入的 i18n 文件改为显式清单（t、locales、href、messages/*） | 收窄边界，`request.ts` 等不对模板开放 |

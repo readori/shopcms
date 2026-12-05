@@ -32,6 +32,7 @@ import {
   localeFromReferer,
   localizeLocation,
   resolveLocaleRequest,
+  strippedUrl,
 } from './features/i18n/request';
 import { localizeHref } from './features/i18n/href';
 import type { Locale } from './features/i18n/locales';
@@ -292,10 +293,17 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
   const resolved = resolveLocaleRequest(context.url.pathname);
   const path = resolved.path;
   if (resolved.kind === 'not-found') {
-    return new Response('Not found', {
-      status: 404,
-      headers: { 'cache-control': responseCacheControl(path, 404, null) },
-    });
+    // Branded 404 in the visitor's language. Deliberately NOT through gate():
+    // the request is rewritten to the static /404 page and nothing of the
+    // requested (possibly admin/api) path is executed.
+    context.locals.locale = resolved.locale;
+    let notFound = await next('/404');
+    if (notFound.status !== 404) {
+      notFound = new Response(notFound.body, { status: 404, headers: notFound.headers });
+    }
+    notFound = mutable(notFound);
+    notFound.headers.set('cache-control', responseCacheControl(path, 404, null));
+    return localizeResponse(notFound, resolved.locale, context.url.origin);
   }
   const locale: Locale =
     resolved.kind === 'rewrite'
@@ -314,7 +322,7 @@ async function route(context: APIContext, next: MiddlewareNext): Promise<Respons
 
   const productError = path.startsWith('/products/') && context.url.searchParams.has('error');
 
-  let response = isForbiddenFormOrigin(context.request, context.url)
+  let response = isForbiddenFormOrigin(context.request, strippedUrl(context.url, path))
     ? new Response(`Cross-site ${context.request.method} form submissions are forbidden`, {
         status: 403,
       })

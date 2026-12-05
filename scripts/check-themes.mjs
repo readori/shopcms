@@ -34,7 +34,15 @@ import { THEMES_DIR, discoverThemeIds } from './themes.mjs';
 const CONTROLS_DIR = 'src/features/storefront/controls';
 const MODELS_MODULE = 'src/features/storefront/models.ts';
 // Pure translation helpers (no bindings, no request state): templates may call t().
+// An explicit list, not the directory: request.ts and anything added later stay out.
 const I18N_DIR = 'src/features/i18n';
+const I18N_ALLOWED = new Set([
+  `${I18N_DIR}/t.ts`,
+  `${I18N_DIR}/locales.ts`,
+  `${I18N_DIR}/href.ts`,
+  `${I18N_DIR}/messages/en.ts`,
+  `${I18N_DIR}/messages/zh.ts`,
+]);
 
 /**
  * Every theme is its own root, whether it is the selected one or not.
@@ -232,12 +240,12 @@ function checkTemplateImport({ specifier, typeOnly }, resolved, file, rootDir) {
     return;
   }
   if (resolved && resolved.startsWith(`${CONTROLS_DIR}/`)) return;
-  if (resolved && resolved.startsWith(`${I18N_DIR}/`)) return;
+  if (resolved && I18N_ALLOWED.has(resolved)) return;
 
   problems.push(
     `${file}\n    imports "${specifier}". Store-owned templates may import only storefront\n` +
       `    models (as types), documented controls from ${CONTROLS_DIR}/, the pure\n` +
-      `    translation helpers in ${I18N_DIR}/, and files\n` +
+      `    translation helpers (t, locales, href, messages) in ${I18N_DIR}/, and files\n` +
       `    inside ${rootDir}/.`,
   );
 }

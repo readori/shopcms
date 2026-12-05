@@ -95,7 +95,12 @@ export function isLocalizablePath(path: string): boolean {
   if (!path.startsWith('/')) return false;
   if (path.includes('//') || path.includes('\\')) return false;
   if (/(^|\/)\.\.?(\/|$)/.test(path)) return false;
-  if (/%(2f|5c|2e)/i.test(path)) return false;
-  if (EXACT.has(path)) return true;
-  return PREFIXES.some((prefix) => path.startsWith(prefix) && path.length > prefix.length);
+  // %25 rejects double-encoding (`%252e`, `%2561`), which a later decode would
+  // turn into the single-encoded forms rejected here.
+  if (/%(25|2f|5c|2e)/i.test(path)) return false;
+  // astro.config leaves trailingSlash at 'ignore', so `/products/` is served like
+  // `/products`; the zh twin mirrors that rather than 404ing.
+  const bare = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
+  if (EXACT.has(bare)) return true;
+  return PREFIXES.some((prefix) => bare.startsWith(prefix) && bare.length > prefix.length);
 }

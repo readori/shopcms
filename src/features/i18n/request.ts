@@ -31,6 +31,15 @@ export function resolveLocaleRequest(pathname: string): LocaleRequest {
   return { kind: 'rewrite', locale: stripped.locale, path: stripped.path };
 }
 
+/**
+ * The request URL as the unprefixed route sees it. Origin-sensitive checks
+ * (isForbiddenFormOrigin's `/pay/<token>` exemption) must judge THIS, not the
+ * raw `/zh/pay/...` URL, or the prefix changes their verdict.
+ */
+export function strippedUrl(url: URL, path: string): URL {
+  return new URL(`${path}${url.search}`, url);
+}
+
 /** Storefront POST endpoints whose redirects should stay in the shopper's language. */
 const LOCALE_AWARE_POSTS = new Set(['/api/cart', '/api/checkout']);
 

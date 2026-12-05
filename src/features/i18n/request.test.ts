@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { isProtected } from '../auth/protectedPath';
 import { responseCacheControl } from '../cache/public';
 import { responseCacheTags } from '../cache/tags';
-import { localeFromReferer, localizeLocation, resolveLocaleRequest } from './request';
+import { isForbiddenFormOrigin } from '../auth/formOrigin';
+import {
+  localeFromReferer,
+  localizeLocation,
+  resolveLocaleRequest,
+  strippedUrl,
+} from './request';
 
 describe('resolveLocaleRequest', () => {
   it('passes unprefixed paths through untouched', () => {
@@ -56,6 +62,8 @@ describe('resolveLocaleRequest', () => {
     '/zh/products%2f..%2fadmin',
     '/zh/pay/..\\admin',
     '/zh/zh/admin',
+    '/zh/products/%252e%252e/admin',
+    '/zh/%2561dmin',
     '/zh/sitemap.xml',
   ])('%s never reaches a protected route', (pathname) => {
     const result = resolveLocaleRequest(pathname);
@@ -151,5 +159,36 @@ describe('localizeLocation', () => {
       'https://checkout.stripe.com/c/pay/x',
     );
     expect(localizeLocation('/api/webhook/x', 'zh', origin)).toBe('/api/webhook/x');
+  });
+});
+
+describe('origin check on the stripped URL', () => {
+  const token = 'otk_' + 'A'.repeat(22);
+  const post = (origin?: string) =>
+    new Request('https://shop.example/x', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/x-www-form-urlencoded',
+        ...(origin ? { origin } : {}),
+      },
+    });
+
+  it('keeps the /pay/<token> no-Origin exemption under the zh prefix', () => {
+    const raw = new URL(`https://shop.example/zh/pay/${token}`);
+    const path = resolveLocaleRequest(raw.pathname).path;
+    expect(isForbiddenFormOrigin(post(), raw)).toBe(true); // the bug: raw URL misses it
+    expect(isForbiddenFormOrigin(post(), strippedUrl(raw, path))).toBe(false);
+  });
+
+  it('still rejects cross-site posts to other zh routes', () => {
+    const raw = new URL('https://shop.example/zh/cart');
+    const url = strippedUrl(raw, '/cart');
+    expect(url.origin).toBe(raw.origin);
+    expect(isForbiddenFormOrigin(post('https://evil.example'), url)).toBe(true);
+    expect(isForbiddenFormOrigin(post('https://shop.example'), url)).toBe(false);
+  });
+
+  it('carries the query string', () => {
+    expect(strippedUrl(new URL('https://shop.example/zh/search?q=a'), '/search').search).toBe('?q=a');
   });
 });
