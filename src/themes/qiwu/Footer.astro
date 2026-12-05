@@ -15,18 +15,17 @@ interface Props {
 const { model } = Astro.props;
 ---
 
-<footer class="border-t border-line">
-  <div
-    class="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-6 py-10 text-xs uppercase tracking-widest text-muted"
-  >
-    <span>&copy; {model.storeName}</span>
+<footer class="qiwu-footer">
+  <div class="qiwu-footer__inner">
+    <div class="qiwu-footer__brand">
+      <p class="qiwu-footer__name">{model.storeName}</p>
+      <p class="qiwu-footer__copy">&copy; {model.storeName}</p>
+    </div>
     {
       model.footerLinks.length > 0 && (
-        <nav aria-label="Footer" class="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <nav aria-label="Footer">
           {model.footerLinks.map((link) => (
-            <a href={link.href} class="hover:text-brand">
-              {link.text}
-            </a>
+            <a href={link.href}>{link.text}</a>
           ))}
         </nav>
       )

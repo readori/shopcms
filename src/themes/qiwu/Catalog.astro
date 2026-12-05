@@ -24,41 +24,39 @@ interface Props {
 const { model } = Astro.props;
 ---
 
-<div class="mb-10">
-  <p class="text-xs uppercase tracking-[0.25em] text-muted">{model.eyebrow}</p>
-  <h1 class="mt-2 font-serif text-4xl tracking-tight sm:text-5xl">{model.heading}</h1>
+<div class="mb-8 md:mb-10">
+  <p class="qiwu-eyebrow">{model.eyebrow}</p>
+  <h1 class="qiwu-h1 qiwu-brush">{model.heading}</h1>
 </div>
 
 {
   model.categories.length > 0 && (
-    <div class="mb-12 flex flex-wrap gap-x-6 gap-y-2 text-xs uppercase tracking-widest text-muted">
+    <nav aria-label="Categories" class="qiwu-chips mb-8">
       {model.categories.map((category) => (
-        <a
-          href={category.href}
-          class="border-b border-transparent pb-0.5 hover:border-brand hover:text-brand"
-        >
+        <a href={category.href} class="qiwu-chip">
           {category.text}
         </a>
       ))}
-    </div>
+    </nav>
   )
 }
 
-<CatalogSort model={model.sort} />
+<CatalogSort model={model.sort} class="qiwu-sort" />
 
 {
   /* role="status" is the contract, not the wording: an empty catalog must
      announce itself to assistive technology rather than rendering a blank
      grid. Reword it freely; keep the role and keep it non-empty. */
   model.products.length === 0 && (
-    <p role="status" class="text-muted">
-      No products yet.
+    <p role="status" class="qiwu-empty">
+      <strong>No products yet.</strong>
+      <span>Check back soon — new pieces are on the way.</span>
     </p>
   )
 }
 
-<ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
+<ul class="qiwu-grid qiwu-grid--4">
   {model.products.map((card, i) => <ProductCard card={card} index={i} />)}
 </ul>
 
-<CatalogPagination model={model.pagination} />
+<CatalogPagination model={model.pagination} class="qiwu-pagination" />

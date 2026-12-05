@@ -1,84 +1,650 @@
 /*
- * ── Brand theming surface ────────────────────────────────────────────────
- * THIS is the file to edit when you rebrand a clone — colors, fonts, radii.
- * Upstream (the template) keeps structural CSS in global.css and doesn't touch
- * this file, so your theme never conflicts when you pull updates.
+ * 栖物 QIWU — V1「暖调水粉」(warm gouache). Source of truth: docs/design/V1-SPEC.md.
  *
- * Tailwind v4 turns each --color-* into utilities (bg-brand, text-accent, …)
- * and uses --font-sans / --radius-* as global defaults. See README → Theming.
+ * Layout of this file:
+ *   1. @theme        complete semantic token set (same names as the default
+ *                    theme, remapped) plus extra roles the V1 spec needs.
+ *   2. :root         page/prose scale, typescale, shape, space, motion.
+ *   3. Component CSS  plain, unlayered rules for the qiwu-* hooks used by this
+ *                    theme's templates, plus the few places where an upstream
+ *                    control exposes no class prop (purchase form, gallery,
+ *                    sort, pagination). Those are reached through a wrapper
+ *                    class that lives in OUR templates, never by editing core.
+ *
+ * Colour rule: colours only through the tokens below. Raw literals appear in
+ * this file only as the token definitions themselves (and alpha-only masks).
  */
 @theme {
-  /* Primary brand — solid buttons, primary actions, focus ring */
-  --color-brand: #111827;        /* swap for your brand color */
-  --color-brand-hover: #374151;  /* hover shade of the above */
+  /* ── Required semantic surface (names match src/themes/default) ── */
+  --color-brand: #1b3a6b;        /* M3 primary */
+  --color-brand-hover: #142c52;  /* primary, one step deeper (state layer is applied in CSS) */
+  --color-ink: #2b1d14;          /* on-surface */
+  --color-accent: #1b3a6b;       /* text links = primary (8.8:1 on surface) */
+  --color-paper: #fbf4e1;        /* surface */
+  --color-line: #dccfb5;         /* outline-variant — DECORATIVE dividers only */
+  --color-surface: #f6edd6;      /* surface-container-low: raised panels, image wells */
+  --color-muted: #6b5a4a;        /* on-surface-variant (5.9:1 on paper) */
+  --color-faint: #6b5a4a;        /* kept equal to muted: a lighter tone would fail 4.5:1 */
+  --color-on-brand: #fbf4e1;     /* on-primary */
 
-  /* Body text. Tokenized alongside --color-paper: a theme that changes the page
-     colour must be able to change the text colour with it, and a hardcoded
-     utility on <body> beats anything a theme declares in the base layer. */
-  --color-ink: #111827;
+  --font-sans: system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong',
+    Georgia, serif;
 
-  /* Accent — text links */
-  --color-accent: #2563eb;
+  --radius-md: 0.75rem;  /* 12 — M3 corner-medium (product imagery) */
+  --radius-lg: 1rem;     /* 16 — M3 corner-large (panels, drawer) */
 
-  /* Surfaces — warm paper background + hairline rules (editorial minimal) */
-  --color-paper: #faf8f4;
-  --color-line: #e7e2d9;
-
-  /* Raised panels: cards, form wells, the checkout summary. Distinct from
-     `paper` so a panel can sit *on* the page rather than dissolving into it. */
-  --color-surface: #ffffff;
-
-  /* Secondary and tertiary text. Two levels, not one — the storefront leans on
-     the distinction between a supporting line and an incidental one, and
-     collapsing them flattens every summary and product meta block.
-
-     Both clear 4.5:1 on `surface`. `faint` was gray-400 in a dozen places
-     before these became tokens, which is 2.6:1 on white — legible to us,
-     invisible to anyone else. */
-  --color-muted: #4b5563;
-  --color-faint: #6b7280;
-
-  /* Label colour on a `brand` fill. A token rather than a hardcoded white,
-     because a theme is free to pick a light brand — and then white fails
-     contrast on every primary button at once. */
-  --color-on-brand: #ffffff;
-
-  /* Typography — sans body + a characterful system serif for display (no webfont) */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto,
-    Helvetica, Arial, sans-serif;
-  --font-serif: 'Hoefler Text', 'Iowan Old Style', 'Palatino Linotype', Palatino,
-    Georgia, 'Times New Roman', serif;
-
-  /* Corner radius (Tailwind defaults, surfaced here for one-place editing) */
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
+  /* ── Extra roles (generate utilities such as bg-promo, text-promo) ── */
+  --color-outline: #8a7762;             /* interactive borders, ≥3:1 on paper */
+  --color-primary-container: #dce4f3;
+  --color-on-primary-container: #10264a;
+  --color-promo: #b93d12;               /* tertiary — promo TEXT (5.1:1) */
+  --color-promo-container: #f05228;     /* tertiary-container — promo fills */
+  --color-on-promo-container: #2b1d14;
+  --color-container: #f1e7cc;           /* surface-container */
+  --color-container-high: #efe4c8;
+  --color-container-highest: #eadfc1;
+  --color-error: #b3261e;
+  --color-error-container: #f9dedc;
+  --color-on-error-container: #410e0b;
+  --color-success: #2e6b3f;
+  --color-inverse: #3a2c20;             /* sold-out badge, snackbar */
+  --color-on-inverse: #fbf4e1;
+  --color-scrim: rgb(43 29 20 / 0.42);
 }
 
-/*
- * Content-page prose scale.
- *
- * Ordinary custom properties, intentionally OUTSIDE @theme: the core
- * `.markdown-content` rules consume them directly, and they define no Tailwind
- * utility namespace. Moving them into @theme would imply a utility-token role
- * they do not have.
- *
- * Every rule that reads one also carries today's value as its final fallback,
- * so deleting a line here — or replacing this whole file with a design system's
- * tokens — degrades to the current design rather than to browser defaults.
- */
-/* Page container. The default is a centred editorial column. */
+/* ── Page container + prose scale (read by core CSS with fallbacks) ── */
 :root {
-  --page-max: 72rem;
-  --page-pad-x: 1.5rem;
-  --page-pad-y: 3rem;
-}
+  color-scheme: light;
+  --page-max: 78rem;
+  --page-pad-x: 1.25rem;
+  --page-pad-y: 2rem;
 
-:root {
-  --prose-measure: 48rem;
-  --prose-leading: 1.75;
-  --prose-h1-size: 2.25rem;
-  --prose-h1-tracking: -0.02em;
+  --prose-measure: 44rem;
+  --prose-leading: 1.8;
+  --prose-h1-size: 2rem;
+  --prose-h1-tracking: 0;
   --prose-h2-size: 1.5rem;
-  --prose-h2-tracking: -0.01em;
+  --prose-h2-tracking: 0;
   --prose-h3-size: 1.125rem;
 }
+@media (min-width: 48rem) {
+  :root {
+    --page-pad-x: 2rem;
+    --page-pad-y: 3rem;
+    --prose-h1-size: 2.5rem;
+  }
+}
+
+/* ── Own tokens: typescale, numerals, shape, space, motion ── */
+:root {
+  --font-num: Inter, system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+
+  --md-sys-typescale-display-s: 600 2.25rem/2.75rem var(--font-serif);
+  --md-sys-typescale-headline-l: 600 2rem/2.5rem var(--font-serif);
+  --md-sys-typescale-headline-m: 600 1.75rem/2.25rem var(--font-serif);
+  --md-sys-typescale-headline-s: 600 1.5rem/2rem var(--font-serif);
+  --md-sys-typescale-title-l: 500 1.375rem/1.75rem var(--font-sans);
+  --md-sys-typescale-title-m: 500 1rem/1.5rem var(--font-sans);
+  --md-sys-typescale-title-s: 500 0.875rem/1.25rem var(--font-sans);
+  --md-sys-typescale-body-l: 400 1rem/1.5rem var(--font-sans);
+  --md-sys-typescale-body-m: 400 0.875rem/1.25rem var(--font-sans);
+  --md-sys-typescale-body-s: 400 0.75rem/1rem var(--font-sans);
+  --md-sys-typescale-label-l: 500 0.875rem/1.25rem var(--font-sans);
+  --md-sys-typescale-label-m: 500 0.75rem/1rem var(--font-sans);
+  --md-sys-typescale-price-l: 600 1.75rem/2.25rem var(--font-num);
+  --md-sys-typescale-price-m: 600 1.125rem/1.5rem var(--font-num);
+
+  --md-sys-shape-xs: 4px;
+  --md-sys-shape-s: 8px;
+  --md-sys-shape-m: 12px;
+  --md-sys-shape-l: 16px;
+  --md-sys-shape-xl: 28px;
+  --md-sys-shape-full: 999px;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+  --space-6: 32px; --space-7: 40px; --space-8: 48px; --space-9: 64px; --space-10: 96px;
+
+  --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-easing-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --md-sys-motion-duration-short2: 100ms;
+  --md-sys-motion-duration-short4: 200ms;
+  --md-sys-motion-duration-medium2: 300ms;
+
+  --md-state-hover: 8%;
+  --md-state-pressed: 10%;
+  --md-focus-ring: 2px solid var(--color-brand);
+
+  /* Gouache grain: one tiny SVG turbulence tile, alpha-only. */
+  --qiwu-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .17 0 0 0 0 .11 0 0 0 0 .08 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='.16'/%3E%3C/svg%3E");
+  /* Icon masks (alpha only; colour comes from currentColor). */
+  --qiwu-icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-4-4'/%3E%3C/svg%3E");
+  --qiwu-icon-user: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7'/%3E%3C/svg%3E");
+  --qiwu-icon-bag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 8h14l-1 12H6L5 8Z'/%3E%3Cpath d='M9 8V6a3 3 0 0 1 6 0v2'/%3E%3C/svg%3E");
+  --qiwu-icon-menu: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E");
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --md-sys-motion-duration-short2: 0.01ms;
+    --md-sys-motion-duration-short4: 0.01ms;
+    --md-sys-motion-duration-medium2: 0.01ms;
+  }
+}
+
+/* ═════════════ Component CSS ═════════════ */
+
+/* Page grain on the body's own surface colour. */
+body {
+  background-image: var(--qiwu-grain);
+  background-size: 160px 160px;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+
+/* Every interactive element: visible focus ring, 2px primary, offset 2px. */
+:where(a, button, summary, input, select, textarea, label, [tabindex]):focus-visible {
+  outline: var(--md-focus-ring);
+  outline-offset: 2px;
+}
+/* Inputs inside our pill search draw the ring on the pill instead. */
+.qiwu-search__input:focus-visible { outline: none; }
+
+/* Touch-target helpers: visual box may be smaller, hit box is ≥48. */
+.qiwu-tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  min-width: 48px;
+}
+.qiwu-hit { position: relative; }
+.qiwu-hit::after { content: ''; position: absolute; inset: -4px -2px; }
+
+/* Brush accent: short irregular stroke under display headings. */
+.qiwu-brush::after {
+  content: '';
+  display: block;
+  width: 3.5rem;
+  height: 0.4rem;
+  margin-top: 0.75rem;
+  background: var(--color-promo-container);
+  border-radius: 62% 38% 55% 45% / 70% 55% 45% 30%;
+  transform: rotate(-1.5deg);
+}
+
+/* ── Announcement bar ── */
+.qiwu-announce { background: var(--color-brand); color: var(--color-on-brand); }
+.qiwu-announce a { display: inline-flex; align-items: center; min-height: 48px; text-decoration: underline; text-underline-offset: 3px; }
+.qiwu-announce a:focus-visible { outline-color: var(--color-on-brand); }
+
+/* ── Header ── */
+.qiwu-header {
+  background-color: var(--color-paper);
+  background-image: var(--qiwu-grain);
+  border-bottom: 1px solid transparent;
+}
+@supports (animation-timeline: scroll()) {
+  .qiwu-header {
+    animation: qiwu-header-solid linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 64px;
+  }
+  @keyframes qiwu-header-solid {
+    to { background-color: var(--color-container); border-bottom-color: var(--color-line); }
+  }
+}
+.qiwu-header__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: var(--page-max);
+  margin-inline: auto;
+  min-height: 64px;
+  padding-inline: calc(var(--page-pad-x) - 8px) var(--page-pad-x);
+}
+@media (min-width: 64rem) { .qiwu-header__row { min-height: 72px; gap: 8px; padding-inline: var(--page-pad-x); } }
+.qiwu-logo {
+  order: 1;
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: 8px;
+  font: var(--md-sys-typescale-headline-s);
+  font-size: 1.5rem;
+  color: var(--color-brand);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.qiwu-logo img { height: 2rem; width: auto; max-width: 12rem; }
+/* The nav landmark dissolves so its controls join the header row's flex order. */
+.qiwu-nav { display: contents; }
+.qiwu-nav__links {
+  display: none;
+  order: 2;
+  margin-left: 24px;
+  gap: 4px;
+  min-width: 0;
+}
+@media (min-width: 80rem) { .qiwu-nav__links { display: flex; } }
+.qiwu-nav__links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  min-width: 48px;
+  justify-content: center;
+  padding-inline: 12px;
+  font: var(--md-sys-typescale-title-s);
+  color: var(--color-ink);
+  border-bottom: 2px solid transparent;
+  border-radius: var(--md-sys-shape-s);
+}
+.qiwu-nav__links a:hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+.qiwu-nav__links a[aria-current] { border-bottom-color: var(--color-brand); }
+
+.qiwu-disclosure { order: 0; position: relative; }
+@media (min-width: 80rem) { .qiwu-disclosure { display: none; } }
+.qiwu-disclosure > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--md-sys-shape-full);
+  color: var(--color-ink);
+  font-size: 0;
+}
+.qiwu-disclosure > summary > svg { display: none; }
+.qiwu-disclosure > summary::before {
+  content: '';
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  mask: var(--qiwu-icon-menu) center / contain no-repeat;
+}
+.qiwu-disclosure > summary:hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+.qiwu-disclosure > div {
+  left: 0;
+  right: auto;
+  min-width: 14rem;
+  margin-top: 8px;
+  padding: 8px;
+  gap: 0;
+  background: var(--color-paper);
+  border: 1px solid var(--color-outline);
+  border-radius: var(--md-sys-shape-m);
+  box-shadow: 0 8px 24px var(--color-scrim);
+}
+.qiwu-disclosure > div a {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: 12px;
+  border-radius: var(--md-sys-shape-s);
+  font: var(--md-sys-typescale-title-m);
+  color: var(--color-ink);
+}
+.qiwu-disclosure > div a:hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+
+/* Search pill (desktop) */
+.qiwu-search {
+  order: 3;
+  position: relative;
+  display: none;
+  margin-left: auto;
+}
+@media (min-width: 40rem) { .qiwu-search { display: block; } }
+.qiwu-search::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  translate: 0 -50%;
+  background: var(--color-muted);
+  mask: var(--qiwu-icon-search) center / contain no-repeat;
+  pointer-events: none;
+}
+.qiwu-search__input {
+  box-sizing: border-box;
+  width: 13rem;
+  height: 48px;
+  padding: 0 16px 0 44px;
+  border: 1px solid var(--color-outline);
+  border-radius: var(--md-sys-shape-full);
+  background: var(--color-container);
+  color: var(--color-ink);
+  font: var(--md-sys-typescale-body-l);
+  transition: width var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+.qiwu-search__input::placeholder { color: var(--color-muted); }
+.qiwu-search__input:focus { width: 17rem; border-color: var(--color-brand); box-shadow: inset 0 0 0 1px var(--color-brand); }
+.qiwu-search:has(.qiwu-search__input:focus-visible) { outline: var(--md-focus-ring); outline-offset: 2px; border-radius: var(--md-sys-shape-full); }
+@media (min-width: 64rem) { .qiwu-search__input { width: 16rem; } .qiwu-search__input:focus { width: 20rem; } }
+
+/* Icon controls: text stays in the DOM as the accessible name. */
+.qiwu-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--md-sys-shape-full);
+  color: var(--color-ink);
+  font-size: 0;
+}
+.qiwu-icon::before {
+  content: '';
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  mask: var(--qiwu-icon-search) center / contain no-repeat;
+}
+.qiwu-icon--user::before { mask-image: var(--qiwu-icon-user); }
+.qiwu-icon--bag::before { mask-image: var(--qiwu-icon-bag); }
+.qiwu-icon:hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+.qiwu-icon:active { background: color-mix(in srgb, var(--color-brand) var(--md-state-pressed), transparent); }
+.qiwu-icon--search-link { order: 3; margin-left: auto; }
+@media (min-width: 40rem) { .qiwu-icon--search-link { display: none; } }
+.qiwu-icon--user { order: 4; }
+.qiwu-icon--bag { order: 5; }
+@media (min-width: 40rem) { .qiwu-icon--user { margin-left: 0; } }
+.qiwu-icon [data-cart-count-label] {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--color-promo-container);
+  color: var(--color-on-promo-container);
+  font: 600 11px/18px var(--font-num);
+  text-align: center;
+}
+.qiwu-icon [data-cart-count-label]:empty { display: none; }
+
+/* ── Footer ── */
+.qiwu-footer { background: var(--color-brand); color: var(--color-on-brand); margin-top: 4rem; }
+.qiwu-footer__inner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px 48px;
+  max-width: var(--page-max);
+  margin-inline: auto;
+  padding: 48px var(--page-pad-x);
+}
+.qiwu-footer__brand { flex: 1 1 16rem; }
+.qiwu-footer__name { font: var(--md-sys-typescale-headline-s); letter-spacing: 0.04em; }
+.qiwu-footer__copy { margin-top: 8px; font: var(--md-sys-typescale-body-m); }
+.qiwu-footer nav { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 0 8px; flex: 2 1 20rem; }
+.qiwu-footer nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  min-width: 48px;
+  padding-inline: 12px;
+  border-radius: var(--md-sys-shape-s);
+  font: var(--md-sys-typescale-body-l);
+  color: var(--color-on-brand);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 4px;
+}
+.qiwu-footer nav a:hover { text-decoration-color: currentColor; background: color-mix(in srgb, var(--color-on-brand) var(--md-state-hover), transparent); }
+.qiwu-footer :focus-visible { outline-color: var(--color-on-brand); }
+
+/* ── Catalog ── */
+.qiwu-eyebrow { font: italic 400 1rem/1.5rem var(--font-serif); color: var(--color-muted); }
+.qiwu-h1 { margin-top: 4px; font: var(--md-sys-typescale-headline-m); color: var(--color-brand); }
+@media (min-width: 48rem) { .qiwu-h1 { font: var(--md-sys-typescale-display-s); } }
+.qiwu-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.qiwu-chip {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding-inline: 16px;
+  border: 1px solid var(--color-outline);
+  border-radius: var(--md-sys-shape-s);
+  font: var(--md-sys-typescale-label-l);
+  color: var(--color-ink);
+  background: transparent;
+}
+.qiwu-chip:hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+.qiwu-chip:active { background: color-mix(in srgb, var(--color-brand) var(--md-state-pressed), transparent); }
+
+.qiwu-sort {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 24px;
+  font: var(--md-sys-typescale-label-l);
+  color: var(--color-muted);
+}
+.qiwu-sort a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: 12px;
+  border-radius: var(--md-sys-shape-s);
+  color: var(--color-ink);
+}
+.qiwu-sort a:hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+.qiwu-sort a[aria-current] {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--color-brand);
+}
+
+.qiwu-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 16px; }
+@media (min-width: 48rem) { .qiwu-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 24px; } }
+@media (min-width: 64rem) { .qiwu-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.qiwu-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-block: 32px;
+  padding: 48px 24px;
+  border: 1px dashed var(--color-outline);
+  border-radius: var(--md-sys-shape-l);
+  background: var(--color-surface);
+  text-align: center;
+  font: var(--md-sys-typescale-body-l);
+  color: var(--color-muted);
+}
+.qiwu-empty::before {
+  content: '';
+  width: 64px;
+  height: 64px;
+  margin-bottom: 8px;
+  border-radius: 58% 42% 50% 50% / 50% 60% 40% 50%;
+  background: radial-gradient(circle at 35% 35%, var(--color-promo-container), var(--color-primary-container) 70%);
+  opacity: 0.85;
+}
+.qiwu-empty strong { font: var(--md-sys-typescale-title-l); color: var(--color-ink); }
+
+.qiwu-pagination { margin-top: 56px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.qiwu-pagination a, .qiwu-pagination span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: var(--md-sys-shape-full);
+  font: var(--md-sys-typescale-label-l);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-ink);
+}
+.qiwu-pagination a:hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+.qiwu-pagination a[aria-current='page'] { background: var(--color-primary-container); color: var(--color-on-primary-container); font-weight: 700; }
+
+/* ── Product card ── */
+.qiwu-card > a { display: block; border-radius: var(--md-sys-shape-m); }
+.qiwu-card__media {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--md-sys-shape-m);
+  background: var(--color-surface);
+}
+.qiwu-card__media img { transition: transform var(--md-sys-motion-duration-medium2) var(--md-sys-motion-easing-standard); }
+@media (hover: hover) { .qiwu-card > a:hover .qiwu-card__media img { transform: scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .qiwu-card > a:hover .qiwu-card__media img { transform: none; } }
+.qiwu-card__name {
+  margin-top: 12px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: var(--md-sys-typescale-title-m);
+  color: var(--color-ink);
+}
+.qiwu-card > a:hover .qiwu-card__name { color: var(--color-brand); }
+.qiwu-price {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.qiwu-card__price { margin-top: 4px; font-size: 1.125rem; line-height: 1.5rem; }
+.qiwu-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: var(--md-sys-shape-s);
+  font: var(--md-sys-typescale-label-m);
+}
+.qiwu-badge--soldout { background: var(--color-inverse); color: var(--color-on-inverse); }
+.qiwu-badge--low { background: var(--color-error-container); color: var(--color-on-error-container); }
+.qiwu-card__media .qiwu-badge { position: absolute; left: 12px; top: 12px; }
+
+/* ── Product detail ── */
+.qiwu-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: 4px;
+  font: var(--md-sys-typescale-label-l);
+  color: var(--color-brand);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.qiwu-pdp__title { font: var(--md-sys-typescale-headline-m); color: var(--color-brand); }
+@media (min-width: 48rem) { .qiwu-pdp__title { font: var(--md-sys-typescale-headline-l); } }
+.qiwu-pdp__cats { display: flex; flex-wrap: wrap; gap: 0 4px; margin-bottom: 4px; }
+.qiwu-pdp__cats a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding-inline: 8px;
+  font: var(--md-sys-typescale-label-l);
+  color: var(--color-muted);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.qiwu-pdp__price { margin-top: 12px; font: var(--md-sys-typescale-price-l); font-variant-numeric: tabular-nums; color: var(--color-ink); }
+.qiwu-pdp__price span { font: var(--md-sys-typescale-body-l); color: var(--color-muted); }
+.qiwu-pdp .markdown-content { margin-inline: 0; margin-top: 24px; max-width: 36rem; font: var(--md-sys-typescale-body-l); line-height: 1.75; color: var(--color-muted); }
+.qiwu-pdp .markdown-content a { color: var(--color-brand); }
+
+.qiwu-note {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: var(--md-sys-shape-s);
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
+  font: var(--md-sys-typescale-body-m);
+}
+.qiwu-tag { margin-top: 8px; font: var(--md-sys-typescale-label-l); color: var(--color-brand); }
+
+/* Gallery (class prop only reaches the root) */
+.qiwu-gallery img { background: var(--color-surface); }
+.qiwu-gallery [class*='ring-line'] { background: var(--color-inverse); color: var(--color-on-inverse); border-radius: var(--md-sys-shape-s); font: var(--md-sys-typescale-label-m); letter-spacing: 0; text-transform: none; --tw-ring-shadow: 0 0 #0000; box-shadow: none; }
+.qiwu-gallery a[class*='border-line'] { border-color: var(--color-outline); border-radius: var(--md-sys-shape-s); min-width: 48px; min-height: 48px; }
+.qiwu-gallery a[class*='border-line']:hover { border-color: var(--color-brand); }
+
+/* Purchase form (upstream control: reached through our wrapper) */
+.qiwu-buy form { max-width: 28rem; }
+.qiwu-buy legend { margin-bottom: 8px; font: var(--md-sys-typescale-title-s); letter-spacing: 0; text-transform: none; color: var(--color-ink); }
+.qiwu-buy fieldset label {
+  min-height: 48px;
+  box-sizing: border-box;
+  padding: 8px 16px;
+  border: 1px solid var(--color-outline);
+  border-radius: var(--md-sys-shape-s);
+  font: var(--md-sys-typescale-body-l);
+  color: var(--color-ink);
+  background: transparent;
+}
+.qiwu-buy fieldset label:hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+.qiwu-buy fieldset label:has(:checked) {
+  background: var(--color-primary-container);
+  color: var(--color-on-primary-container);
+  border-color: var(--color-brand);
+  box-shadow: inset 0 0 0 1px var(--color-brand);
+}
+.qiwu-buy fieldset label:has(:focus-visible) { outline: var(--md-focus-ring); outline-offset: 2px; }
+.qiwu-buy fieldset label input { width: 20px; height: 20px; accent-color: var(--color-brand); }
+.qiwu-buy fieldset label:has(:disabled) { border-style: dashed; color: var(--color-muted); }
+.qiwu-buy fieldset label:has(:disabled) > span:first-child > span { text-decoration: line-through; }
+.qiwu-buy fieldset label .tabular-nums { font-family: var(--font-num); font-weight: 600; color: inherit; }
+
+.qiwu-buy button[type='submit'],
+.qiwu-buy span.cursor-not-allowed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: 0 32px;
+  border-radius: var(--md-sys-shape-full);
+  font: var(--md-sys-typescale-label-l);
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  transition: background-color var(--md-sys-motion-duration-short4) var(--md-sys-motion-easing-standard);
+}
+/* Filled: Buy now */
+.qiwu-buy button[type='submit'].bg-brand { background: var(--color-brand); color: var(--color-on-brand); border: 0; }
+.qiwu-buy button[type='submit'].bg-brand:hover { background: color-mix(in srgb, var(--color-brand), var(--color-on-brand) var(--md-state-hover)); }
+.qiwu-buy button[type='submit'].bg-brand:active { background: color-mix(in srgb, var(--color-brand), var(--color-on-brand) var(--md-state-pressed)); }
+/* Outlined: Add to cart (1.5px primary per spec) */
+.qiwu-buy button[type='submit']:not(.bg-brand) { background: transparent; color: var(--color-brand); border: 1.5px solid var(--color-brand); }
+.qiwu-buy button[type='submit']:not(.bg-brand):hover { background: color-mix(in srgb, var(--color-brand) var(--md-state-hover), transparent); }
+.qiwu-buy button[type='submit']:not(.bg-brand):active { background: color-mix(in srgb, var(--color-brand) var(--md-state-pressed), transparent); }
+.qiwu-buy button[type='submit']:disabled { background: color-mix(in srgb, var(--color-ink) 12%, transparent); color: color-mix(in srgb, var(--color-ink) 38%, transparent); border-color: transparent; }
+/* Sold out is state text, not a control: keep it readable. */
+.qiwu-buy span.cursor-not-allowed { border: 1.5px dashed var(--color-outline); background: var(--color-container); color: var(--color-ink); }
+
+.qiwu-share { min-height: 48px; min-width: 48px; padding-inline: 8px; font: var(--md-sys-typescale-label-l); letter-spacing: 0; text-transform: none; color: var(--color-brand); }
+
+.qiwu-related { margin-top: 5rem; padding-top: 3rem; border-top: 1px solid var(--color-line); }
+.qiwu-related h2 { margin-bottom: 32px; font: var(--md-sys-typescale-headline-s); color: var(--color-brand); }
+
+/* ── Content pages ── */
+.markdown-content h1,
+.markdown-content h2 { color: var(--color-brand); font-weight: 600; }
+.markdown-content h1::after {
+  content: '';
+  display: block;
+  width: 3.5rem;
+  height: 0.4rem;
+  margin-top: 0.75rem;
+  background: var(--color-promo-container);
+  border-radius: 62% 38% 55% 45% / 70% 55% 45% 30%;
+  transform: rotate(-1.5deg);
+}
+.markdown-content blockquote { color: var(--color-muted); border-left-color: var(--color-promo-container); }
+.markdown-content code, .markdown-content pre { background: var(--color-container); color: var(--color-ink); }
+.markdown-content a { color: var(--color-brand); text-underline-offset: 3px; }
