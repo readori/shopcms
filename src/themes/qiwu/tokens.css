@@ -1,4 +1,14 @@
 /*
+ * Display face: LXGW WenKai (霞鹜文楷, SIL OFL 1.1), self-hosted from the
+ * pinned lxgw-wenkai-webfont package. Only the Bold face ships — every serif
+ * role in V1 is weight 600, which resolves to 700 — keeping the added
+ * @font-face CSS to ~31 KB gzipped. The face is pre-split into ~97
+ * unicode-range chunks (<= 68 KB each), so a page downloads only the chunks
+ * for the characters it shows; font-display: swap avoids blocking text.
+ */
+@import "lxgw-wenkai-webfont/lxgwwenkai-bold.css";
+
+/*
  * 栖物 QIWU — V1「暖调水粉」(warm gouache). Source of truth: docs/design/V1-SPEC.md.
  *
  * Layout of this file:
@@ -29,8 +39,9 @@
 
   --font-sans: system-ui, -apple-system, 'PingFang SC', 'Hiragino Sans GB',
     'Microsoft YaHei', 'Noto Sans SC', sans-serif;
-  --font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong',
-    Georgia, serif;
+  /* Kai fallbacks first: closest in feel while the webfont chunks swap in. */
+  --font-serif: 'LXGW WenKai', 'Kaiti SC', 'STKaiti', 'KaiTi', 'Songti SC',
+    'STSong', Georgia, serif;
 
   --radius-md: 0.75rem;  /* 12 — M3 corner-medium (product imagery) */
   --radius-lg: 1rem;     /* 16 — M3 corner-large (panels, drawer) */
@@ -408,7 +419,7 @@ body {
 .qiwu-footer :focus-visible { outline-color: var(--color-on-brand); }
 
 /* ── Catalog ── */
-.qiwu-eyebrow { font: italic 400 1rem/1.5rem var(--font-serif); color: var(--color-muted); }
+.qiwu-eyebrow { font: 700 1rem/1.5rem var(--font-serif); color: var(--color-muted); } /* CJK has no true italic; synthesized slant looks broken */
 .qiwu-h1 { margin-top: 4px; font: var(--md-sys-typescale-headline-m); color: var(--color-brand); }
 @media (min-width: 48rem) { .qiwu-h1 { font: var(--md-sys-typescale-display-s); } }
 .qiwu-chips { display: flex; flex-wrap: wrap; gap: 8px; }

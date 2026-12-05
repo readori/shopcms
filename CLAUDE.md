@@ -11,6 +11,7 @@ This project's Baseline target is Baseline 2024.
 
 - **视觉与组件**：唯一依据是 `docs/design/V1-SPEC.md`（V1「暖调水粉」定稿）。效果图与组件样板见 `docs/design/mockups/`，参考 token 实现见 `docs/design/reference/v1-tokens.css`。
 - **主题**：本店主题是 `src/themes/qiwu/`（`theme.config.json` 选中它）。不要修改 `src/themes/default|studio|market/`，它们属于上游。
+- **字体**：标题用霞鹜文楷 Bold（`lxgw-wenkai-webfont`，OFL，见 V1-SPEC §5），正文用系统无衬线栈；不要再加字重或其他网络字体，除非总指挥同意。
 - **颜色只走语义 token**，不在模板里写裸色值；正文对比度 ≥ 4.5:1，可点击盒 ≥ 48×48。
 - **界面决策**使用 material-design-3-ui skill；**前端实现前**用 modern-web-guidance 检索指南。安装：
   - `claude plugin marketplace add GoogleChrome/modern-web-guidance && claude plugin install modern-web-guidance@googlechrome`
