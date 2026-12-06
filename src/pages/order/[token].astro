@@ -57,6 +57,9 @@ const PAYMENT_LABELS: Record<string, string> = {
   stripe: t(locale, 'order.paid.stripe'),
   lightning: t(locale, 'order.paid.lightning'),
   opennode: t(locale, 'order.paid.opennode'),
+  paypal: t(locale, 'order.paid.paypal'),
+  alipay: t(locale, 'order.paid.alipay'),
+  wechatpay: t(locale, 'order.paid.wechatpay'),
   demo: t(locale, 'order.paid.demo'),
 };
 const paymentLabel = order?.payment_method ? PAYMENT_LABELS[order.payment_method] ?? null : null;

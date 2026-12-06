@@ -3,6 +3,11 @@ import type { PaidOrderInput, ShippingAddress } from '../orders/db';
 /** Keep anonymous hosted inventory holds short and aligned with provider expiry. */
 export const STRIPE_CHECKOUT_TTL_SECONDS = 30 * 60;
 export const OPENNODE_CHECKOUT_TTL_SECONDS = 10 * 60;
+/** PayPal approval pages stay usable for hours; an hour is a fair stock hold. */
+export const PAYPAL_CHECKOUT_TTL_SECONDS = 60 * 60;
+/** Alipay / WeChat Pay orders expire at the provider after this long. */
+export const ALIPAY_CHECKOUT_TTL_SECONDS = 30 * 60;
+export const WECHATPAY_CHECKOUT_TTL_SECONDS = 30 * 60;
 export const RESERVATION_EXPIRY_GRACE_SECONDS = 5 * 60;
 
 /**
@@ -42,6 +47,10 @@ export interface CreateCheckoutParams {
   accessToken?: string;
   /** Server-side cart snapshot for adapters that persist pending payment state. */
   orderItemsJson?: string;
+  /** Buyer's User-Agent / IP, used only to pick a mobile flow or fill a provider's
+   *  required client-IP field. Never stored or logged. */
+  userAgent?: string | null;
+  clientIp?: string | null;
   /** Show the "add promotion code" field on hosted checkout (codes live in Stripe). */
   allowPromotionCodes?: boolean;
   /** Compute sales tax / VAT via Stripe Tax (requires Stripe Tax activated). */
@@ -139,6 +148,16 @@ export interface PaymentProvider {
    * the buyer), so those adapters omit it; callers must handle its absence.
    */
   refund?(providerSessionId: string): Promise<void>;
+  /**
+   * Re-ask the provider whether the payment behind a pending row is settled, and
+   * return the order to record when (and only when) it is — verified against the
+   * provider's own records, amount and currency included. `ref` is the pending
+   * row's `payment_hash`. This is the authority for redirect-style rails: the
+   * return page, the /pay poll and the webhook all funnel through it, so a
+   * forged callback can at worst trigger a query. OPTIONAL — Stripe settles
+   * through its signed webhook, Lightning through the node poll in `settle.ts`.
+   */
+  confirmPayment?(ref: string): Promise<WebhookResult>;
   /**
    * Find the checkout session that produced a payment, so an order stored only
    * by session id can be correlated to a refund event that names the payment.

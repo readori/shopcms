@@ -20,7 +20,12 @@ import { getLightningBackend } from '../features/payments/lightning';
 import { mintLightningOrder } from '../features/payments/lightning-provider';
 import {
   DEMO_CHECKOUT_TTL_SECONDS,
+  PAYPAL_CHECKOUT_TTL_SECONDS,
+  ALIPAY_CHECKOUT_TTL_SECONDS,
+  WECHATPAY_CHECKOUT_TTL_SECONDS,
+  RESERVATION_EXPIRY_GRACE_SECONDS,
   isMethodAvailable,
+  hostedByStripe,
   getPaymentProvider,
 } from '../features/payments';
 import {
@@ -52,13 +57,19 @@ const fld = (name: string) => (form?.get(name) ?? '').toString().trim();
  * The rail arrives as a query param on the first hop and as a hidden field across
  * the address → shipping steps (the forms post to a bare /checkout).
  */
-const IN_APP_RAILS = ['lightning', 'opennode', 'demo'] as const;
+const IN_APP_RAILS = ['lightning', 'opennode', 'demo', 'paypal', 'alipay', 'wechatpay'] as const;
 type InAppRail = (typeof IN_APP_RAILS)[number];
 const requestedRail = (fld('method') || Astro.url.searchParams.get('method') || '').trim();
 const rail: InAppRail = (IN_APP_RAILS as readonly string[]).includes(requestedRail)
   ? (requestedRail as InAppRail)
   : 'lightning';
-if (!Astro.locals.settings || !isMethodAvailable(rail, Astro.locals.settings))
+// Alipay / WeChat Pay through Stripe collect the address on Stripe's own page, so
+// they never take this in-app step.
+if (
+  !Astro.locals.settings ||
+  !isMethodAvailable(rail, Astro.locals.settings) ||
+  hostedByStripe(rail, Astro.locals.settings)
+)
   return Astro.redirect('/cart', 303);
 
 // Order lines: buy-now (product_id [+ variant/extras]) or the whole cart. All
@@ -172,6 +183,9 @@ const RAIL_LABEL: Record<InAppRail, string> = {
   lightning: t(locale, 'checkout.rail.lightning'),
   opennode: t(locale, 'checkout.rail.opennode'),
   demo: t(locale, 'checkout.rail.demo'),
+  paypal: t(locale, 'checkout.rail.paypal'),
+  alipay: t(locale, 'checkout.rail.alipay'),
+  wechatpay: t(locale, 'checkout.rail.wechatpay'),
 };
 
 /**
@@ -271,7 +285,13 @@ if (submitted) {
           const reservationTtl =
             rail === 'demo'
               ? DEMO_CHECKOUT_TTL_SECONDS
-              : cfg.payments.lightning.invoiceExpiryMinutes * 60 + 5 * 60;
+              : rail === 'paypal'
+                ? PAYPAL_CHECKOUT_TTL_SECONDS + RESERVATION_EXPIRY_GRACE_SECONDS
+                : rail === 'alipay'
+                  ? ALIPAY_CHECKOUT_TTL_SECONDS + RESERVATION_EXPIRY_GRACE_SECONDS
+                  : rail === 'wechatpay'
+                    ? WECHATPAY_CHECKOUT_TTL_SECONDS + RESERVATION_EXPIRY_GRACE_SECONDS
+                    : cfg.payments.lightning.invoiceExpiryMinutes * 60 + 5 * 60;
           const reserved = await reserveInventory(
             env.DB,
             publicId,
@@ -311,6 +331,8 @@ if (submitted) {
                   })),
                   successUrl: `${Astro.url.origin}${localizeHref(`/order/${accessToken}`, locale)}`,
                   cancelUrl: `${Astro.url.origin}${localizeHref('/cart', locale)}`,
+                  userAgent: Astro.request.headers.get('user-agent'),
+                  clientIp: Astro.request.headers.get('cf-connecting-ip'),
                   orderItemsJson: itemsJson,
                   // Provider metadata NEVER carries the access token.
                   metadata: { public_id: publicId, reservation_id: publicId },

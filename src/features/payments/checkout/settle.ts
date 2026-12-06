@@ -5,6 +5,7 @@ import {
   type PendingPayment,
 } from '../lightning/pending';
 import { getLightningBackend } from '../lightning';
+import { getPaymentProvider, type PaymentMethod } from '../index';
 import { getOrderByProviderSessionId, recordPaidOrder } from '../../orders/db';
 import { recordPaidWebhookOrder } from '../../orders/recordWebhook';
 import { resolveRequiredOrderEmail } from '../../email/orderPolicy';
@@ -98,4 +99,36 @@ export async function settleLightningOnLoad(
   if (waitUntil) waitUntil(deliver().catch((err) => console.error('Notification delivery failed:', err)));
   else await deliver();
   return true;
+}
+
+/**
+ * Settle-on-load for redirect-style rails with a self-rendered pay page (WeChat
+ * Pay): ask the PROVIDER (authoritative — the notification may be delayed or the
+ * notify URL unreachable) and record through the same idempotent path the
+ * webhook uses. Returns true once the order exists, so the caller can redirect.
+ */
+export async function settleRailOnLoad(
+  method: PaymentMethod,
+  pending: PendingPayment,
+  origin: string,
+  settings?: StoreSettings,
+  waitUntil?: (promise: Promise<unknown>) => void,
+): Promise<boolean> {
+  try {
+    const provider = await getPaymentProvider(method);
+    const result = await provider.confirmPayment?.(pending.payment_hash);
+    if (result?.order) {
+      await recordPaidWebhookOrder(result, origin, method, settings, waitUntil);
+    }
+  } catch (err) {
+    // Provider unreachable or a transient failure — the page reload retries.
+    console.error(
+      JSON.stringify({
+        event: 'settle_on_load_failed',
+        rail: method,
+        message: err instanceof Error ? err.message : String(err),
+      }),
+    );
+  }
+  return (await getOrderByProviderSessionId(env.DB, pending.payment_hash)) !== null;
 }

@@ -25,6 +25,8 @@ export interface PendingPayment {
   shipping_weight_grams: number | null;
   delivery_method: string | null; // 'pickup' | 'shipping' | NULL (legacy/none)
   ship_address: string | null; // JSON (ShippingAddress) or null
+  /** WeChat Pay Native code_url to render as a QR on /pay (null for other rails). */
+  pay_url: string | null;
   /** Explicit link for post-0021 rows; null preserves legacy settlement. */
   reservation_id: string | null;
   status: string; // 'pending' | 'settled' | 'expired'
@@ -52,14 +54,16 @@ export interface NewPendingPayment {
   /** Inventory hold created with this payment; absent for legacy rows. */
   reservationId?: string | null;
   expiresAt: string | null;
+  /** Where the buyer pays (WeChat Native code_url); null for other rails. */
+  payUrl?: string | null;
 }
 
 export async function createPendingPayment(db: D1Database, p: NewPendingPayment): Promise<void> {
   await db
     .prepare(
       `INSERT INTO pending_payments
-         (public_id, payment_hash, backend, bolt11, amount_sat, amount_total_cents, currency, email, items, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, ship_address, expires_at, reservation_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (public_id, payment_hash, backend, bolt11, amount_sat, amount_total_cents, currency, email, items, shipping_cents, shipping_label, shipping_weight_grams, delivery_method, ship_address, expires_at, reservation_id, pay_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       p.publicId,
@@ -78,6 +82,7 @@ export async function createPendingPayment(db: D1Database, p: NewPendingPayment)
       p.shipAddressJson ?? null,
       p.expiresAt,
       p.reservationId ?? null,
+      p.payUrl ?? null,
     )
     .run();
 }

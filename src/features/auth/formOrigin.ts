@@ -36,8 +36,19 @@ function isCapabilityReviewPost(request: Request, pathname: string): boolean {
 }
 
 /**
- * Astro's origin guard, with two narrow compatibility exceptions (pay capability URLs and the
- * token-bearing review form).
+ * Provider callbacks (`/api/webhook`, `/api/webhook/<rail>`) are POSTed by the
+ * provider's servers, never by a browser, so they carry no matching Origin —
+ * Alipay and OpenNode post form-encoded bodies, which the form guard would 403.
+ * They are not cookie-authenticated; every one proves itself with a provider
+ * signature (or, for Lightning, a re-query) inside the handler.
+ */
+function isProviderCallbackPath(pathname: string): boolean {
+  return pathname === '/api/webhook' || /^\/api\/webhook\/[a-z]+$/.test(pathname);
+}
+
+/**
+ * Astro's origin guard, with three narrow compatibility exceptions (pay
+ * capability URLs, the token-bearing review form, provider callbacks).
  *
  * A new-style /pay/otk_… URL is itself a 128-bit bearer capability and does
  * not use cookie-authenticated authority. Its form may therefore work in
@@ -53,5 +64,6 @@ export function isForbiddenFormOrigin(request: Request, url: URL): boolean {
   if (originMatches) return false;
 
   if (isCapabilityReviewPost(request, url.pathname)) return false;
+  if (request.method === 'POST' && isProviderCallbackPath(url.pathname)) return false;
   return !(request.method === 'POST' && isCapabilityPayPath(url.pathname));
 }

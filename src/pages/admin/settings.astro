@@ -16,8 +16,12 @@ import { getConfig, formatPrice } from '../../config';
 import {
   isMethodAvailable,
   isPaymentMethod,
+  methodStatus,
   type PaymentMethod,
 } from '../../features/payments';
+import { testRailConnection } from '../../features/payments/testConnection';
+import { firstSecretProblem } from '../../features/payments/secretValidation';
+import PaymentRails from '../../features/payments/admin/PaymentRails.astro';
 import {
   getStoreSettings,
   setSetting,
@@ -60,6 +64,7 @@ const capabilities: RuntimeCapabilities = {
 // Runtime mutations (POST). On success set a one-time flash cookie and redirect to a
 // CLEAN url (no ?msg lingering) — the GET below reads + clears it (Post/Redirect/Get).
 let validationError = '';
+let flashMessage = 'Settings updated';
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const action = form.get('_action');
@@ -78,6 +83,20 @@ if (Astro.request.method === 'POST') {
       }
     }
   };
+  // Supplied (non-blank) values of a rail's credential fields, for pre-save validation.
+  const suppliedSecrets = (names: SecretName[]) =>
+    Object.fromEntries(names.map((n) => [n, String(form.get(`secret:${n}`) ?? '')]));
+  const PAYPAL_SECRETS: SecretName[] = ['paypal_client_id', 'paypal_client_secret', 'paypal_webhook_id'];
+  const ALIPAY_SECRETS: SecretName[] = ['alipay_app_id', 'alipay_private_key', 'alipay_public_key'];
+  const WECHAT_SECRETS: SecretName[] = [
+    'wechat_mchid',
+    'wechat_appid',
+    'wechat_serial_no',
+    'wechat_private_key',
+    'wechat_apiv3_key',
+    'wechat_platform_public_key',
+    'wechat_platform_public_key_id',
+  ];
   if (action === 'toggle_payment') {
     const method = String(form.get('method') ?? '');
     // `disabled` carries the NEW state the click applies (1 = turn off, 0 = turn on).
@@ -269,6 +288,38 @@ if (Astro.request.method === 'POST') {
     }
   } else if (action === 'save_stripe') {
     await applySecrets(['stripe_secret_key', 'stripe_webhook_secret']);
+    // Wallets default ON (absent); only OFF is stored.
+    await setSetting(env.DB, 'stripe_wallets', String(form.get('stripe_wallets')) === '1' ? null : '0');
+  } else if (action === 'save_paypal') {
+    validationError = firstSecretProblem(suppliedSecrets(PAYPAL_SECRETS)) ?? '';
+    if (!validationError) {
+      await setSetting(env.DB, 'paypal_mode', String(form.get('paypal_mode')) === 'live' ? 'live' : null);
+      await applySecrets(PAYPAL_SECRETS);
+    }
+  } else if (action === 'save_alipay') {
+    validationError = firstSecretProblem(suppliedSecrets(ALIPAY_SECRETS)) ?? '';
+    if (!validationError) {
+      // Stored explicitly (never "absent"): choosing a mode is what opts the rail in.
+      await setSetting(env.DB, 'alipay_mode', String(form.get('alipay_mode')) === 'direct' ? 'direct' : 'stripe');
+      await setSetting(env.DB, 'alipay_env', String(form.get('alipay_env')) === 'live' ? 'live' : null);
+      await applySecrets(ALIPAY_SECRETS);
+    }
+  } else if (action === 'save_wechatpay') {
+    validationError = firstSecretProblem(suppliedSecrets(WECHAT_SECRETS)) ?? '';
+    if (!validationError) {
+      await setSetting(env.DB, 'wechatpay_mode', String(form.get('wechatpay_mode')) === 'direct' ? 'direct' : 'stripe');
+      await setSetting(env.DB, 'wechatpay_h5', String(form.get('wechatpay_h5')) === '1' ? '1' : null);
+      await applySecrets(WECHAT_SECRETS);
+    }
+  } else if (action === 'test_payment') {
+    const method = String(form.get('method') ?? '');
+    if (!isPaymentMethod(method)) {
+      validationError = 'Unknown payment method.';
+    } else {
+      const result = await testRailConnection(env.DB, method, await getStoreSettings(env.DB));
+      if (result.ok) flashMessage = result.message;
+      else validationError = `Connection test failed. ${result.message}`;
+    }
   } else if (action === 'save_lightning') {
     const requestedBackend = String(form.get('lightning_backend') ?? '');
     if (requestedBackend !== 'lnbits' && requestedBackend !== 'phoenixd') {
@@ -314,7 +365,7 @@ if (Astro.request.method === 'POST') {
   // Invalid timezone: render the form with the error and retain the saved zone.
   if (!validationError) {
     // No-JS path: Post/Redirect/Get with a one-time flash banner.
-    Astro.cookies.set('flash', 'Settings updated', {
+    Astro.cookies.set('flash', flashMessage, {
       path: '/admin/settings',
       maxAge: 15,
       httpOnly: true,
@@ -442,14 +493,18 @@ const featureRows = baseFeatureRows.map((row) => ({
 }));
 
 const paymentMethods: { m: PaymentMethod; label: string }[] = [
-  { m: 'stripe', label: 'Card (Stripe)' },
+  { m: 'stripe', label: 'Card · Apple Pay · Google Pay (Stripe)' },
+  { m: 'paypal', label: 'PayPal' },
+  { m: 'alipay', label: 'Alipay' },
+  { m: 'wechatpay', label: 'WeChat Pay' },
   { m: 'lightning', label: 'Lightning' },
   { m: 'opennode', label: 'Bitcoin (OpenNode)' },
   { m: 'demo', label: 'Demo checkout' },
 ];
 const pmRows = paymentMethods.map((r) => {
-  const installed = isMethodAvailable(r.m, settings, capabilities.vault);
-  return { ...r, installed, enabled: installed && !disabledSet.has(r.m) };
+  const status = methodStatus(r.m, settings, capabilities.vault);
+  const installed = status.available;
+  return { ...r, installed, status, enabled: installed && !disabledSet.has(r.m) };
 });
 
 // Payment config (default rail + Lightning node) — D1 settings; the keys are in the
@@ -990,7 +1045,7 @@ const sections = [
       <div class="rounded-lg border border-gray-200 bg-white p-4">
         <div class="mb-3 flex items-center justify-between gap-3">
           <div>
-            <p class="font-medium">Card (Stripe)</p>
+            <p class="font-medium">Card · Apple Pay · Google Pay (Stripe)</p>
             <p class={pmMap.stripe.installed ? 'text-xs text-gray-500' : 'text-xs text-amber-700'}>
               {pmMap.stripe.installed ? 'Live' : 'Add both Stripe keys to go live'}
             </p>
@@ -1001,6 +1056,22 @@ const sections = [
           <input type="hidden" name="_action" value="save_stripe" />
           <SecretField name="stripe_secret_key" label="Secret key" hint="sk_live_… or sk_test_…" storedInD1={inD1('stripe_secret_key')} vault={vault} />
           <SecretField name="stripe_webhook_secret" label="Webhook signing secret" hint="whsec_…" storedInD1={inD1('stripe_webhook_secret')} vault={vault} />
+          <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="stripe_wallets" value="1" checked={settings.stripeWallets} class="mt-0.5 size-4" />
+            <span>
+              Show wallets on the Stripe checkout page
+              <span class="block text-xs text-gray-400">
+                Apple Pay and Google Pay appear automatically on supported devices and browsers (hosted
+                checkout needs no domain verification). Off = card only with the Link wallet hidden; to
+                hide Apple Pay / Google Pay entirely, turn them off in Stripe Dashboard → Payment methods.
+              </span>
+            </span>
+          </label>
+          <p class="text-xs text-gray-400">
+            Webhook URL: <code>{Astro.url.origin}/api/webhook/stripe</code> — events
+            <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>,
+            <code>charge.refunded</code>. Alipay and WeChat Pay in Stripe mode use this same webhook.
+          </p>
           {vault && (
             <button type="submit" class="mt-1 rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">
               Save
@@ -1008,6 +1079,20 @@ const sections = [
           )}
         </form>
       </div>
+
+      {/* PayPal · Alipay · WeChat Pay */}
+      <PaymentRails
+        settings={settings}
+        vault={vault}
+        origin={Astro.url.origin}
+        currency={currency}
+        stored={settings.configuredSecrets}
+        rows={{
+          paypal: pmMap.paypal,
+          alipay: pmMap.alipay,
+          wechatpay: pmMap.wechatpay,
+        }}
+      />
 
       {/* Lightning */}
       <div class="rounded-lg border border-gray-200 bg-white p-4">

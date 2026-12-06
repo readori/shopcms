@@ -13,7 +13,7 @@
  */
 
 import type { StoreSettings } from '../settings/db';
-import { enabledMethods } from '../payments';
+import { enabledMethods, hostedByStripe } from '../payments';
 import { stripeAllowedCountries } from '../payments/stripeCountries.ts';
 import { allowedCountries, hasCatchAllZone, type ShippingConfig } from './calculator';
 import { COUNTRY_CODES, countryName } from './countries';
@@ -39,8 +39,11 @@ export function stripeDestination(
 ): StripeDestination {
   // `enabledMethods`, not `isMethodAvailable`: a merchant who DISABLED their
   // configured Stripe rail gets no card button, so a card-only selector would be
-  // furniture for a flow that cannot happen.
-  const stripeOffered = settings ? enabledMethods(settings).includes('stripe') : false;
+  // furniture for a flow that cannot happen. Alipay / WeChat Pay through Stripe
+  // share Stripe's hosted page, so they need the same destination choice.
+  const stripeOffered = settings
+    ? enabledMethods(settings).some((m) => hostedByStripe(m, settings))
+    : false;
   const anywhere = hasCatchAllZone(effectiveShipping);
   const countries =
     effectiveShipping.enabled && shippingRequired && stripeOffered

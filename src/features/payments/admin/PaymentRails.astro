@@ -1,0 +1,191 @@
+---
+import SecretField from '../../../components/SecretField.astro';
+import MethodToggle from '../../../components/MethodToggle.astro';
+import type { StoreSettings } from '../../settings/db';
+import type { MethodAvailability } from '../availability';
+
+// Admin → Settings → Payments cards for the redirect-style rails: PayPal, Alipay
+// and WeChat Pay. Each card: live/blocked status with the reason, the callback URL to
+// paste into the provider's dashboard, mode + credential fields (write-only — shown
+// only as "Encrypted in D1"), Save, and a "Test connection" that makes one harmless
+// authenticated call. The save / test handlers live in pages/admin/settings.astro.
+interface RailRow {
+  installed: boolean;
+  enabled: boolean;
+  status: MethodAvailability;
+}
+interface Props {
+  settings: StoreSettings;
+  vault: boolean;
+  origin: string;
+  currency: string;
+  stored: string[];
+  rows: { paypal: RailRow; alipay: RailRow; wechatpay: RailRow };
+}
+const { settings, vault, origin, currency, stored, rows } = Astro.props;
+const inD1 = (name: string) => stored.includes(name);
+
+const field =
+  'w-64 max-w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none';
+const label = 'flex flex-col gap-1 text-xs uppercase tracking-widest text-gray-400';
+const saveBtn =
+  'mt-1 rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover';
+const testBtn =
+  'rounded-md border border-gray-300 px-4 py-2 text-xs font-medium uppercase tracking-wider text-gray-700 hover:border-brand';
+
+const direct = (mode: string | null) => mode === 'direct';
+---
+
+{/* ── PayPal ── */}
+<div class="rounded-lg border border-gray-200 bg-white p-4" id="rail-paypal">
+  <div class="mb-3 flex items-center justify-between gap-3">
+    <div>
+      <p class="font-medium">PayPal</p>
+      <p class={rows.paypal.installed ? 'text-xs text-gray-500' : 'text-xs text-amber-700'}>
+        {rows.paypal.installed ? 'Live' : (rows.paypal.status.reason ?? 'Not configured')}
+      </p>
+    </div>
+    {rows.paypal.installed && <MethodToggle method="paypal" enabled={rows.paypal.enabled} label="PayPal" />}
+  </div>
+  <form method="POST" class="space-y-3 border-t border-gray-100 pt-3">
+    <input type="hidden" name="_action" value="save_paypal" />
+    <label class={`${label} w-fit`}>
+      Environment
+      <select name="paypal_mode" class="w-40 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none">
+        <option value="sandbox" selected={settings.paypalMode === 'sandbox'}>Sandbox (testing)</option>
+        <option value="live" selected={settings.paypalMode === 'live'}>Live</option>
+      </select>
+    </label>
+    <SecretField name="paypal_client_id" label="Client ID" hint="REST app client ID" storedInD1={inD1('paypal_client_id')} vault={vault} />
+    <SecretField name="paypal_client_secret" label="Client secret" hint="REST app secret" storedInD1={inD1('paypal_client_secret')} vault={vault} />
+    <SecretField name="paypal_webhook_id" label="Webhook ID" hint="from the webhook you create below" storedInD1={inD1('paypal_webhook_id')} vault={vault} />
+    <label class={label}>
+      Webhook URL (paste into PayPal)
+      <input type="text" readonly value={`${origin}/api/webhook/paypal`} class={`${field} w-96 font-mono text-xs`} />
+    </label>
+    <p class="text-xs text-gray-400">
+      In developer.paypal.com → your app → Webhooks, add this URL with the events
+      <code>PAYMENT.CAPTURE.COMPLETED</code> and <code>CHECKOUT.ORDER.APPROVED</code>, then paste the
+      Webhook ID above. Without it PayPal still works, but an approved order whose buyer closed the tab
+      before returning is only captured and recorded by the webhook.
+    </p>
+    {vault && <button type="submit" class={saveBtn}>Save</button>}
+  </form>
+  {
+    inD1('paypal_client_id') && inD1('paypal_client_secret') && (
+      <form method="POST" class="mt-3">
+        <input type="hidden" name="_action" value="test_payment" />
+        <input type="hidden" name="method" value="paypal" />
+        <button type="submit" class={testBtn}>Test connection</button>
+      </form>
+    )
+  }
+</div>
+
+{/* ── Alipay ── */}
+<div class="rounded-lg border border-gray-200 bg-white p-4" id="rail-alipay">
+  <div class="mb-3 flex items-center justify-between gap-3">
+    <div>
+      <p class="font-medium">Alipay</p>
+      <p class={rows.alipay.installed ? 'text-xs text-gray-500' : 'text-xs text-amber-700'}>
+        {rows.alipay.installed ? 'Live' : (rows.alipay.status.reason ?? 'Not configured')}
+      </p>
+    </div>
+    {rows.alipay.installed && <MethodToggle method="alipay" enabled={rows.alipay.enabled} label="Alipay" />}
+  </div>
+  <form method="POST" class="space-y-3 border-t border-gray-100 pt-3">
+    <input type="hidden" name="_action" value="save_alipay" />
+    <label class={`${label} w-fit`}>
+      Mode
+      <select name="alipay_mode" class="w-64 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none">
+        <option value="stripe" selected={settings.alipayMode === 'stripe' || settings.alipayMode == null}>Through Stripe (uses your Stripe keys)</option>
+        <option value="direct" selected={direct(settings.alipayMode)}>Direct — Alipay Open Platform (CNY store only)</option>
+      </select>
+    </label>
+    <div class="space-y-3 rounded-md border border-gray-100 bg-gray-50 p-3">
+      <p class="text-xs text-gray-500">
+        Direct mode only. Desktop buyers use page pay, mobile buyers wap pay; RSA2 signing.
+        {currency !== 'CNY' && <strong> Your store currency is {currency}, so direct mode is unavailable.</strong>}
+      </p>
+      <label class={`${label} w-fit`}>
+        Environment
+        <select name="alipay_env" class="w-40 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none">
+          <option value="sandbox" selected={settings.alipayEnv === 'sandbox'}>Sandbox</option>
+          <option value="live" selected={settings.alipayEnv === 'live'}>Live</option>
+        </select>
+      </label>
+      <SecretField name="alipay_app_id" label="App ID" hint="e.g. 2021000000000000" storedInD1={inD1('alipay_app_id')} vault={vault} />
+      <SecretField name="alipay_private_key" label="Application private key" hint="PKCS#8 or PKCS#1 PEM" storedInD1={inD1('alipay_private_key')} vault={vault} />
+      <SecretField name="alipay_public_key" label="Alipay public key" hint="not your application public key" storedInD1={inD1('alipay_public_key')} vault={vault} />
+      <label class={label}>
+        Notify URL (set automatically on every payment)
+        <input type="text" readonly value={`${origin}/api/webhook/alipay`} class={`${field} w-96 font-mono text-xs`} />
+      </label>
+    </div>
+    {vault && <button type="submit" class={saveBtn}>Save</button>}
+  </form>
+  {
+    direct(settings.alipayMode) && inD1('alipay_app_id') && inD1('alipay_private_key') && inD1('alipay_public_key') && (
+      <form method="POST" class="mt-3">
+        <input type="hidden" name="_action" value="test_payment" />
+        <input type="hidden" name="method" value="alipay" />
+        <button type="submit" class={testBtn}>Test connection</button>
+      </form>
+    )
+  }
+</div>
+
+{/* ── WeChat Pay ── */}
+<div class="rounded-lg border border-gray-200 bg-white p-4" id="rail-wechatpay">
+  <div class="mb-3 flex items-center justify-between gap-3">
+    <div>
+      <p class="font-medium">WeChat Pay</p>
+      <p class={rows.wechatpay.installed ? 'text-xs text-gray-500' : 'text-xs text-amber-700'}>
+        {rows.wechatpay.installed ? 'Live' : (rows.wechatpay.status.reason ?? 'Not configured')}
+      </p>
+    </div>
+    {rows.wechatpay.installed && <MethodToggle method="wechatpay" enabled={rows.wechatpay.enabled} label="WeChat Pay" />}
+  </div>
+  <form method="POST" class="space-y-3 border-t border-gray-100 pt-3">
+    <input type="hidden" name="_action" value="save_wechatpay" />
+    <label class={`${label} w-fit`}>
+      Mode
+      <select name="wechatpay_mode" class="w-64 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none">
+        <option value="stripe" selected={settings.wechatpayMode === 'stripe' || settings.wechatpayMode == null}>Through Stripe (uses your Stripe keys)</option>
+        <option value="direct" selected={direct(settings.wechatpayMode)}>Direct — WeChat Pay APIv3 (CNY store only)</option>
+      </select>
+    </label>
+    <div class="space-y-3 rounded-md border border-gray-100 bg-gray-50 p-3">
+      <p class="text-xs text-gray-500">
+        Direct mode only. Desktop buyers scan a QR code; mobile browsers are sent to WeChat when H5 payment is
+        enabled. In-WeChat (JSAPI) payment is not supported.
+        {currency !== 'CNY' && <strong> Your store currency is {currency}, so direct mode is unavailable.</strong>}
+      </p>
+      <SecretField name="wechat_mchid" label="Merchant ID (mchid)" hint="e.g. 1900000001" storedInD1={inD1('wechat_mchid')} vault={vault} />
+      <SecretField name="wechat_appid" label="AppID" hint="linked to the merchant ID" storedInD1={inD1('wechat_appid')} vault={vault} />
+      <SecretField name="wechat_serial_no" label="Merchant certificate serial number" hint="hex" storedInD1={inD1('wechat_serial_no')} vault={vault} />
+      <SecretField name="wechat_private_key" label="Merchant API private key" hint="apiclient_key.pem" storedInD1={inD1('wechat_private_key')} vault={vault} />
+      <SecretField name="wechat_apiv3_key" label="APIv3 key" hint="32 characters" storedInD1={inD1('wechat_apiv3_key')} vault={vault} />
+      <SecretField name="wechat_platform_public_key" label="WeChat Pay public key" hint="pub_key.pem" storedInD1={inD1('wechat_platform_public_key')} vault={vault} />
+      <SecretField name="wechat_platform_public_key_id" label="WeChat Pay public key ID" hint="PUB_KEY_ID_…" storedInD1={inD1('wechat_platform_public_key_id')} vault={vault} />
+      <label class="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="wechatpay_h5" value="1" checked={settings.wechatpayH5} class="size-4" />
+        <span>H5 payment is approved on my merchant account (mobile browsers jump straight into WeChat)</span>
+      </label>
+      <label class={label}>
+        Notify URL (set automatically on every payment)
+        <input type="text" readonly value={`${origin}/api/webhook/wechatpay`} class={`${field} w-96 font-mono text-xs`} />
+      </label>
+    </div>
+    {vault && <button type="submit" class={saveBtn}>Save</button>}
+  </form>
+  {
+    direct(settings.wechatpayMode) && inD1('wechat_mchid') && inD1('wechat_private_key') && inD1('wechat_serial_no') && (
+      <form method="POST" class="mt-3">
+        <input type="hidden" name="_action" value="test_payment" />
+        <input type="hidden" name="method" value="wechatpay" />
+        <button type="submit" class={testBtn}>Test connection</button>
+      </form>
+    )
+  }
+</div>

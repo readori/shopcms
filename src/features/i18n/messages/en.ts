@@ -97,8 +97,8 @@ export const en = {
   'cart.viewFull': 'View full cart',
 
   // Payment methods (cart, express)
-  'pay.stripe.label': 'Pay with card',
-  'pay.stripe.hint': 'Visa, Mastercard, Apple Pay & more',
+  'pay.stripe.label': 'Card · Apple Pay · Google Pay',
+  'pay.stripe.hint': 'Visa, Mastercard & more — wallets show on supported devices',
   'pay.stripe.setup': 'Set up card payments',
   'pay.lightning.label': 'Pay with Lightning ⚡',
   'pay.lightning.hint': 'Instant — from any Lightning wallet',
@@ -109,6 +109,17 @@ export const en = {
   'pay.demo.label': 'Demo checkout',
   'pay.demo.hint': 'Simulated — places a real test order, no charge',
   'pay.setupDefault': 'Set up',
+  'pay.paypal.label': 'PayPal',
+  'pay.paypal.hint': 'Pay with your PayPal account or a card',
+  'pay.paypal.setup': 'Set up PayPal',
+  'pay.paypal.notCompleted':
+    'The PayPal payment was not completed, so nothing was charged. Please try again.',
+  'pay.alipay.label': 'Alipay',
+  'pay.alipay.hint': 'Pay with the Alipay app',
+  'pay.alipay.setup': 'Set up Alipay',
+  'pay.wechatpay.label': 'WeChat Pay',
+  'pay.wechatpay.hint': 'Scan with WeChat, or open it from your phone',
+  'pay.wechatpay.setup': 'Set up WeChat Pay',
 
   // Express checkout
   'express.description': 'Express checkout.',
@@ -126,6 +137,9 @@ export const en = {
   'checkout.rail.lightning': 'Pay with Lightning',
   'checkout.rail.opennode': 'Pay with Bitcoin',
   'checkout.rail.demo': 'Place demo order',
+  'checkout.rail.paypal': 'Continue to PayPal',
+  'checkout.rail.alipay': 'Continue to Alipay',
+  'checkout.rail.wechatpay': 'Continue to WeChat Pay',
   'checkout.demoBanner.title': '⚠️ Demo checkout — not a real payment',
   'checkout.demoBanner.pre': 'No card is charged. Completing it places a real order tagged',
   'checkout.demoBanner.post': 'so you can see the full flow.',
@@ -196,6 +210,30 @@ export const en = {
   'setup.opennode.step2': 'Paste it in Admin → Settings → Payment keys (OpenNode API key).',
   'setup.opennode.step3':
     'Point its webhook at {origin}/api/webhook/opennode, and set the default rail to OpenNode in Settings → Payments.',
+  'setup.paypal.title': 'Set up PayPal',
+  'setup.paypal.intro': 'Accept PayPal balance, bank and card payments through PayPal Checkout.',
+  'setup.paypal.step1':
+    'In developer.paypal.com → Apps & Credentials, create a REST app and copy its Client ID and Secret.',
+  'setup.paypal.step2':
+    'Paste them in Admin → Settings → Payments → PayPal, pick Sandbox or Live, and press Test connection.',
+  'setup.paypal.step3':
+    'Add a webhook for {origin}/api/webhook/paypal (events: Payment capture completed, Checkout order approved) and paste its Webhook ID.',
+  'setup.alipay.title': 'Set up Alipay',
+  'setup.alipay.intro': 'Accept Alipay through Stripe, or directly with your Alipay Open Platform account.',
+  'setup.alipay.step1':
+    'In Admin → Settings → Payments → Alipay, choose Stripe mode (needs Stripe set up) or Direct mode (needs a CNY store).',
+  'setup.alipay.step2':
+    'Direct mode: paste your Alipay app ID, application private key and the Alipay public key, then press Test connection.',
+  'setup.alipay.step3':
+    'Direct mode: set the Alipay notify URL to {origin}/api/webhook/alipay. Save, and the Alipay button goes live.',
+  'setup.wechatpay.title': 'Set up WeChat Pay',
+  'setup.wechatpay.intro': 'Accept WeChat Pay through Stripe, or directly with your WeChat Pay merchant account.',
+  'setup.wechatpay.step1':
+    'In Admin → Settings → Payments → WeChat Pay, choose Stripe mode (needs Stripe set up) or Direct mode (needs a CNY store).',
+  'setup.wechatpay.step2':
+    'Direct mode: paste the merchant ID, AppID, certificate serial number, merchant private key, APIv3 key and the WeChat Pay public key with its ID.',
+  'setup.wechatpay.step3':
+    'Direct mode: set the payment notify URL to {origin}/api/webhook/wechatpay. Save, and the WeChat Pay button goes live.',
 
   // Pay page (demo + Lightning)
   'pay.expiredTitle': 'Checkout expired',
@@ -226,6 +264,18 @@ export const en = {
   'ln.copied': 'Copied',
   'ln.openWallet': 'Open in wallet →',
   'ln.waiting': 'Waiting for payment… this page updates automatically.',
+  'wechat.title': 'Pay with WeChat Pay',
+  'wechat.description': 'Pay {store} with WeChat Pay.',
+  'wechat.scan': '{fiat} · scan with WeChat to pay',
+  'wechat.qrLabel': 'WeChat Pay QR code',
+  'wechat.mobileHint':
+    'On a phone? Take a screenshot, then open WeChat → Scan → choose it from your photos.',
+  'wechat.waiting': 'Waiting for payment… this page updates automatically.',
+  'wechat.refresh': 'Check payment status',
+  'wechat.confirming': 'Confirming your payment with WeChat Pay…',
+  'wechat.expiredTitle': 'Payment window closed',
+  'wechat.expiredBody':
+    'This WeChat Pay code has expired and was not paid. Start a new checkout from your cart.',
 
   // Order confirmation
   'order.confirmedTitle': 'Order confirmed',
@@ -245,6 +295,9 @@ export const en = {
   'order.paid.lightning': 'Lightning',
   'order.paid.opennode': 'Bitcoin',
   'order.paid.demo': 'Demo (no charge)',
+  'order.paid.paypal': 'PayPal',
+  'order.paid.alipay': 'Alipay',
+  'order.paid.wechatpay': 'WeChat Pay',
   'order.refunded': 'Refunded {amount}.',
   'order.refundedPartial': 'Refunded {amount} — {remaining} still paid.',
   'order.continue': 'Continue shopping',
