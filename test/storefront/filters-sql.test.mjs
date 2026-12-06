@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { storefrontFilterClause, parseStorefrontFilters } from '../../src/features/storefront/filters';
 import { CARD_EXTRA_COLUMNS } from '../../src/features/reviews/sql';
 import { buildProductCard } from '../../src/features/storefront/productCard';
+import { storeOrderByClause } from '../../src/features/products/sort';
 
 // The storefront filter SQL against a real SQLite (node:sqlite, no Cloudflare
 // runtime) with EVERY migration applied (ADR-002 §3). Variant products are the
@@ -131,5 +132,24 @@ describe('storefront filters against SQLite with every migration', () => {
     expect(card('variant-soldout').inStock).toBe(false);
     const inStock = new Set(run({ inStock: true }));
     for (const r of rows) expect(card(r.slug).inStock, r.slug).toBe(inStock.has(r.slug));
+  });
+
+  it('price sort orders by the effective price, also under SELECT DISTINCT', () => {
+    const order = storeOrderByClause('price', 'asc');
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT p.*, ${CARD_EXTRA_COLUMNS}
+           FROM products p
+           LEFT JOIN (SELECT product_id, AVG(rating) AS rating_avg, COUNT(*) AS rating_count
+                        FROM reviews WHERE status = 'approved' GROUP BY product_id) rv
+             ON rv.product_id = p.id
+          WHERE p.active = 1
+          ORDER BY ${order}`,
+      )
+      .all()
+      .map((r) => r.slug);
+    // variant-cheap (from 5.00) sorts first although its base price is 50.00.
+    expect(rows[0]).toBe('variant-cheap');
+    expect(rows.indexOf('variant-cheap')).toBeLessThan(rows.indexOf('plain-in'));
   });
 });

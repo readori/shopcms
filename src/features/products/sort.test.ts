@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { orderByClause, parseStoreSortQuery, STORE_SORTS } from './sort';
+import { orderByClause, parseStoreSortQuery, storeOrderByClause, STORE_SORTS } from './sort';
 
 describe('products orderByClause', () => {
   it('defaults to created_at DESC (with an id tiebreak) when no params', () => {
@@ -51,5 +51,20 @@ describe('products orderByClause', () => {
     expect(parseStoreSortQuery('price', 'ASC')).toEqual({ sort: 'price', dir: 'asc' });
     expect(parseStoreSortQuery('sold', 'asc')).toEqual({ sort: 'newest', dir: 'asc' });
     expect(parseStoreSortQuery('name', 'sideways')).toEqual({ sort: 'name', dir: 'desc' });
+  });
+});
+
+describe('storeOrderByClause', () => {
+  it('sorts price by the effective (cheapest active variant) price', () => {
+    expect(storeOrderByClause('price', 'asc')).toBe(
+      'COALESCE(variant_min_price, price_cents) ASC, id ASC',
+    );
+    expect(storeOrderByClause('price', 'desc')).toBe(
+      'COALESCE(variant_min_price, price_cents) DESC, id DESC',
+    );
+  });
+  it('leaves the other storefront sorts on the shared whitelist', () => {
+    expect(storeOrderByClause('newest', 'desc')).toBe(orderByClause('newest', 'desc'));
+    expect(storeOrderByClause('name', 'asc')).toBe(orderByClause('name', 'asc'));
   });
 });

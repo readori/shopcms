@@ -29,6 +29,19 @@ export function orderByClause(
 }
 
 /**
+ * Storefront ORDER BY. Same whitelist as `orderByClause`, except that price
+ * sorts by the EFFECTIVE price a card shows: the cheapest active variant when
+ * the product has variants, else its own price (ADR-002 §3). Relies on the
+ * `variant_min_price` column every storefront card query selects
+ * (CARD_EXTRA_COLUMNS), so it is also valid under SELECT DISTINCT.
+ */
+export function storeOrderByClause(sort: StoreSort, dir: 'asc' | 'desc'): string {
+  if (sort !== 'price') return orderByClause(sort, dir);
+  const d = dir === 'asc' ? 'ASC' : 'DESC';
+  return `COALESCE(variant_min_price, price_cents) ${d}, id ${d}`;
+}
+
+/**
  * Preset storefront sort options (rendered as links). One entry per field — `dir`
  * is the DEFAULT direction applied when you first pick that field; clicking an
  * already-active field toggles it (the arrow flips), so a field never appears twice.

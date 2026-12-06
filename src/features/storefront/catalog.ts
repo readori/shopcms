@@ -1,7 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { listCatalogProducts, countCatalogProducts } from '../products/db';
 import { listCategories, childrenOf, buildTree, flattenTree } from '../categories/db';
-import { orderByClause, parseStoreSortQuery, STORE_SORTS } from '../products/sort';
+import { storeOrderByClause, parseStoreSortQuery, STORE_SORTS } from '../products/sort';
 import { MAX_PUBLIC_PAGE, paginate } from '../../pagination';
 import {
   NO_FILTERS,
@@ -159,7 +159,7 @@ export async function loadCatalogPage(
     options.searchParams.get('sort'),
     options.searchParams.get('dir'),
   );
-  const order = orderByClause(sort, dir);
+  const order = storeOrderByClause(sort, dir);
   const locale = options.locale ?? DEFAULT_LOCALE;
 
   const filters = options.enableFilters

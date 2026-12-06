@@ -12,7 +12,7 @@ import {
 import ProductCard from '#theme/ProductCard.astro';
 import { buildProductCard } from '../../features/storefront/productCard';
 import { getConfig } from '../../config';
-import { orderByClause, parseStoreSortQuery } from '../../features/products/sort';
+import { storeOrderByClause, parseStoreSortQuery } from '../../features/products/sort';
 import { MAX_PUBLIC_PAGE, paginate } from '../../pagination';
 import CatalogFilters from '../../features/storefront/controls/CatalogFilters.astro';
 import {
@@ -49,7 +49,7 @@ const { sort, dir } = parseStoreSortQuery(
   Astro.url.searchParams.get('sort'),
   Astro.url.searchParams.get('dir'),
 );
-const order = orderByClause(sort, dir);
+const order = storeOrderByClause(sort, dir);
 
 // `cat` is not a filter here (the page IS a category); price and stock are.
 const filters = parseStorefrontFilters(Astro.url.searchParams, {

@@ -84,3 +84,4 @@
 | `src/features/seo/jsonld.ts`、`src/features/storefront/productDetail.ts` | AggregateOffer 的 low/high 价取有货规格，全部无货时回退全部有效规格（`offerPricesCents`） | 价格区间应反映当前可买的规格 |
 | `src/features/i18n/messages/en.ts`、`zh.ts` | 新增键 `filter.close`（「关闭筛选」），供 qiwu 主题的筛选底部表单关闭按钮使用 | 主题模板只能通过 `t()` 取文案，现有键里没有「关闭筛选」 |
 | `src/pages/partials/cart.astro` | 抽屉里商品缩略图链接加 `aria-label={l.product.name}` | 图片 alt 为空，链接没有可访问名称（axe `link-name`），主题 CSS 无法修复 |
+| `src/features/products/sort.ts`、`src/features/storefront/catalog.ts`、`src/pages/categories/[slug].astro` | 新增 `storeOrderByClause`：店面按价格排序时用有效价格（有规格取最低有效规格价），其余排序沿用 `orderByClause` | 与卡片显示价、价格筛选一致（ADR-002 §3） |
