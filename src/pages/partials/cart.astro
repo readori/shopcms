@@ -1,0 +1,101 @@
+---
+import { env } from 'cloudflare:workers';
+import { formatPrice } from '../../config';
+import { readCart, resolveCart, cartCount } from '../../features/cart/cart';
+import ProductImage from '../../features/products/ProductImage.astro';
+import CartQtyStepper from '../../features/storefront/controls/CartQtyStepper.astro';
+import { getSetting } from '../../features/settings/db';
+import { getLocale } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+
+// Astro partial: renders ONLY this fragment (no surrounding document), so the
+// cart drawer can fetch and inject it. Server-rendered, so pricing/stock still
+// come from D1 — the drawer holds no client-side cart state.
+export const partial = true;
+export const prerender = false;
+
+const locale = getLocale(Astro.locals);
+const cart = readCart(Astro.cookies);
+const [{ lines, subtotalCents }, imageDeliverySetting] = await Promise.all([
+  resolveCart(env.DB, cart, locale),
+  getSetting(env.DB, 'image_delivery'),
+]);
+const imageDelivery = imageDeliverySetting === 'cloudflare' ? 'cloudflare' : 'original';
+const count = cartCount(cart);
+---
+
+<div data-cart-count={count}>
+  {
+    lines.length === 0 ? (
+      <p class="py-10 text-center text-sm text-muted">
+        {t(locale, 'cart.empty')}
+      </p>
+    ) : (
+      <Fragment>
+        <ul class="divide-y divide-line">
+          {lines.map((l) => (
+            <li class="flex gap-4 py-4">
+              <a href={`/products/${l.product.slug}`} class="shrink-0" aria-label={l.product.name}>
+                <ProductImage
+                  imageKey={l.product.image_key}
+                  alt=""
+                  sizes="64px"
+                  fade
+                  usage="thumbnail"
+                  delivery={imageDelivery}
+                  class="h-16 w-16 rounded object-cover"
+                />
+              </a>
+              <div class="flex flex-1 flex-col">
+                <a href={`/products/${l.product.slug}`} class="text-sm leading-snug hover:text-brand">
+                  {l.product.name}
+                </a>
+                {(l.variant || l.extras.length > 0) && (
+                  <span class="mt-0.5 text-xs text-muted">
+                    {[l.variant?.label, ...l.extras.map((e) => e.label)].filter(Boolean).join(' · ')}
+                  </span>
+                )}
+                <span class="mt-1 text-xs tabular-nums text-muted">
+                  {formatPrice(l.unitPriceCents)}
+                </span>
+                <div class="mt-auto flex items-center gap-4 pt-2">
+                  <CartQtyStepper lineKey={l.key} qty={l.qty} stock={l.availableStock} locale={locale} />
+                  <form method="POST" action="/api/cart" class="flex items-center">
+                    <input type="hidden" name="_action" value="remove" />
+                    <input type="hidden" name="key" value={l.key} />
+                    <button
+                      type="submit"
+                      class="text-xs uppercase tracking-widest text-faint hover:text-red-600"
+                    >
+                      {t(locale, 'cart.remove')}
+                    </button>
+                  </form>
+                </div>
+              </div>
+              <span class="shrink-0 text-sm tabular-nums">{formatPrice(l.lineTotalCents)}</span>
+            </li>
+          ))}
+        </ul>
+
+        <div class="mt-6 border-t border-line pt-4">
+          <div class="flex items-center justify-between">
+            <span class="text-xs uppercase tracking-widest text-muted">{t(locale, 'cart.subtotal')}</span>
+            <span class="text-lg tabular-nums">{formatPrice(subtotalCents)}</span>
+          </div>
+          <a
+            href="/express"
+            class="mt-4 block w-full rounded-md bg-brand px-6 py-3 text-center text-sm font-medium uppercase tracking-wider text-on-brand hover:bg-brand-hover"
+          >
+            {t(locale, 'cart.checkout')}
+          </a>
+          <a
+            href="/cart"
+            class="mt-3 block text-center text-xs uppercase tracking-widest text-faint hover:text-brand"
+          >
+            {t(locale, 'cart.viewFull')}
+          </a>
+        </div>
+      </Fragment>
+    )
+  }
+</div>

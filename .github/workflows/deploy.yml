@@ -1,0 +1,212 @@
+name: Deploy
+
+# One-click deploy. Click Actions → Deploy → Run workflow (on main) and this job:
+#   verify → find-or-create D1 + R2 → render wrangler.jsonc → remote D1
+#   migrations → seed the admin password (optional) → deploy the Worker →
+#   create the Worker's own secrets on the first run.
+# Everything is idempotent: redeploys never recreate resources, never overwrite
+# an admin password changed in the dashboard, and never rotate existing secrets
+# (rotating SECRETS_KEK would make vault-stored payment keys unreadable).
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID
+# Strongly recommended secret:
+#   QIWU_ADMIN_PASSWORD  (≥ 12 chars) — the store goes live already locked;
+#                        without it /admin/setup is open until you claim it.
+# Optional repository variables (defaults in scripts/ci-provision.sh):
+#   CF_WORKER_NAME, CF_D1_NAME, CF_R2_BUCKET, CF_R2_FILES_BUCKET,
+#   CF_STORE_NAME, CF_TIME_ZONE, CF_D1_LOCATION
+# See docs/DEPLOY.md.
+# Manual only: nothing deploys by itself on push or merge — the owner starts
+# every run, and only a run on main reaches production (see the gate job).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two deploys at once, and never cancel one halfway through a
+# migration: queue the newer run instead.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  # Job-level `if` cannot read secrets, so a tiny gate job checks that the
+  # store has been connected to Cloudflare. A fork or a fresh clone without
+  # credentials skips the deploy with a notice instead of failing red.
+  # Secrets are read at REPOSITORY level, not from the `production`
+  # environment (this job has none).
+  gate:
+    # workflow_dispatch can target any branch; only main may reach production.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          missing=()
+          [ "$HAS_TOKEN" = "true" ] || missing+=(CLOUDFLARE_API_TOKEN)
+          [ "$HAS_ACCOUNT" = "true" ] || missing+=(CLOUDFLARE_ACCOUNT_ID)
+          if [ ${#missing[@]} -eq 0 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::Add repository secrets ${missing[*]} (Settings → Secrets and variables → Actions). See docs/DEPLOY.md."
+          fi
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+
+      - name: Install storefront dependencies
+        run: npm ci
+
+      - name: Install MCP dependencies
+        run: npm ci --prefix mcp
+
+      # Verification must not touch the real database, so it runs against a
+      # throwaway configuration, exactly like verify.yml — and without any
+      # Cloudflare credential in scope.
+      - name: Create isolated Wrangler configuration
+        run: |
+          sed \
+            -e 's/__NAME__/minshop-check/g' \
+            -e 's/__DB_NAME__/minshop-check-db/g' \
+            -e 's/__DB_ID__/00000000-0000-0000-0000-000000000000/g' \
+            -e 's/__BUCKET__/minshop-check-images/g' \
+            -e 's/__FILES_BUCKET__/minshop-check-files/g' \
+            wrangler.template.jsonc > wrangler.jsonc
+
+      - name: Run complete verification
+        run: npm run verify
+
+      # Find-or-create D1 and R2, then render the production wrangler.jsonc
+      # from wrangler.template.jsonc (deploy-relevant config changes belong in
+      # the template). Values arrive through env, never inline ${{ }}.
+      - name: Provision Cloudflare resources
+        id: provision
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
+          CF_D1_NAME: ${{ vars.CF_D1_NAME }}
+          CF_R2_BUCKET: ${{ vars.CF_R2_BUCKET }}
+          CF_R2_FILES_BUCKET: ${{ vars.CF_R2_FILES_BUCKET }}
+          CF_STORE_NAME: ${{ vars.CF_STORE_NAME }}
+          CF_TIME_ZONE: ${{ vars.CF_TIME_ZONE }}
+          CF_D1_LOCATION: ${{ vars.CF_D1_LOCATION }}
+        run: |
+          bash scripts/ci-provision.sh
+          rm -rf dist
+
+      # Migrations first, so the settings table exists before the admin
+      # password is seeded and before the new Worker version takes traffic.
+      # (npm run deploy applies them again; that second pass is a no-op.)
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --no-install wrangler d1 migrations apply DB --remote
+
+      # Close the first-run window: with QIWU_ADMIN_PASSWORD set, the store is
+      # never reachable with an unclaimed /admin/setup. INSERT … DO NOTHING
+      # keeps any password already chosen in the dashboard.
+      - name: Seed admin password (first run only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          QIWU_ADMIN_PASSWORD: ${{ secrets.QIWU_ADMIN_PASSWORD }}
+        run: |
+          if [ -z "$QIWU_ADMIN_PASSWORD" ]; then
+            echo "::warning title=Admin not locked::QIWU_ADMIN_PASSWORD is not set. Open /admin/setup on the new store right away and create the admin password, or add the secret and re-run."
+            exit 0
+          fi
+          sql="$RUNNER_TEMP/seed-admin.sql"
+          node --experimental-strip-types scripts/ci-seed-admin.mjs "$sql"
+          npx --no-install wrangler d1 execute DB --remote --file "$sql" >/dev/null
+          rm -f "$sql"
+
+      # Rebuilds with the production config, checks the theme stamp, applies
+      # pending migrations (none left), deploys the Worker, purges the
+      # cross-version cache if enabled.
+      - name: Build and deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Only needed when cache.cross_version_cache is enabled.
+          CACHE_PURGE_SECRET: ${{ secrets.CACHE_PURGE_SECRET }}
+        run: npm run deploy
+
+      # AUTH_SECRET signs sessions and tokens; SECRETS_KEK encrypts the
+      # dashboard's payment-key vault. Generate each ONCE — an existing value is
+      # never replaced (rotating the KEK would orphan stored keys).
+      - name: Create Worker secrets (first run only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER: ${{ steps.provision.outputs.worker_name }}
+        run: |
+          existing="$(npx --no-install wrangler secret list --name "$WORKER" --format json)"
+          for name in AUTH_SECRET SECRETS_KEK; do
+            if printf '%s' "$existing" | node -e '
+                let s=""; process.stdin.on("data",d=>s+=d).on("end",()=>{
+                  // Tolerate any banner text around the JSON array.
+                  const a=s.indexOf("["), b=s.lastIndexOf("]");
+                  const list=a>=0&&b>a ? JSON.parse(s.slice(a,b+1)) : [];
+                  process.exit(list.some(x=>x.name===process.argv[1]) ? 0 : 1);
+                });' "$name"; then
+              echo "$name already set — kept"
+            else
+              openssl rand -base64 32 | npx --no-install wrangler secret put "$name" --name "$WORKER" >/dev/null
+              echo "$name created"
+            fi
+          done
+
+      - name: Summary
+        if: success()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WORKER: ${{ steps.provision.outputs.worker_name }}
+          HAS_ADMIN_PW: ${{ secrets.QIWU_ADMIN_PASSWORD != '' }}
+        run: |
+          sub="$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).result.subdomain||"")}catch{}})' || true)"
+          url="https://$WORKER.${sub:-<your-subdomain>}.workers.dev"
+          {
+            echo "## 栖物 QIWU deployed"
+            echo ""
+            echo "- Storefront: $url  (中文: $url/zh)"
+            echo "- Admin: $url/admin"
+            if [ "$HAS_ADMIN_PW" = "true" ]; then
+              echo "- Admin login uses the QIWU_ADMIN_PASSWORD secret (change it in Admin → Settings after first login)."
+            else
+              echo "- ⚠️ No QIWU_ADMIN_PASSWORD secret: open $url/admin/setup now to claim the admin."
+            fi
+            echo "- Next: Admin → Settings for store name, payments (Stripe keys are stored encrypted), email; Admin → Products to add products."
+          } >> "$GITHUB_STEP_SUMMARY"

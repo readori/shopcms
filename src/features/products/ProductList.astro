@@ -1,0 +1,62 @@
+---
+import { env } from 'cloudflare:workers';
+import Catalog from '#theme/Catalog.astro';
+import CatalogFilters from '../storefront/controls/CatalogFilters.astro';
+import { loadCatalogPage } from '../storefront/catalog';
+import { getConfig } from '../../config';
+import { getLocale } from '../i18n/locales';
+import { t } from '../i18n/t';
+
+/**
+ * The catalog list. Mounted at `/` and at `/products` — the store needs a URL
+ * for its products even when `/` has been pointed at a page, and duplicating
+ * this between the two routes would be two things to keep in step.
+ *
+ * Now glue: the loader owns query parsing, D1, cache tags, and URL
+ * construction; the store-owned Catalog template owns how the result looks.
+ * Sort and pagination hrefs are built from the CURRENT path rather than a
+ * hardcoded '/', so the links stay on whichever route is rendering it.
+ */
+interface Props {
+  /** Shown above the title; the section label. */
+  eyebrow?: string;
+  heading?: string;
+  /** Offer the filter sidebar (/products). The catalog at `/` stays unfiltered. */
+  filters?: boolean;
+}
+
+const locale = getLocale(Astro.locals);
+const {
+  eyebrow = t(locale, 'catalog.eyebrow'),
+  heading = t(locale, 'catalog.heading'),
+  filters = false,
+} = Astro.props;
+
+const model = await loadCatalogPage(env.DB, {
+  base: Astro.url.pathname,
+  searchParams: Astro.url.searchParams,
+  responseHeaders: Astro.response.headers,
+  imageBaseUrl: getConfig().images.baseUrl,
+  currency: getConfig().currency,
+  delivery: Astro.locals.settings?.imageDelivery,
+  eyebrow,
+  heading,
+  locale,
+  enableFilters: filters,
+});
+---
+
+{
+  model.filters ? (
+    // Filters beside the results. The wrapper and its data hooks are what a theme
+    // lays out (sidebar on desktop, disclosure/bottom sheet on mobile).
+    <div class="catalog-layout lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-10" data-catalog-layout>
+      <CatalogFilters model={model.filters} locale={locale} />
+      <div class="catalog-results min-w-0" data-catalog-results>
+        <Catalog model={model} />
+      </div>
+    </div>
+  ) : (
+    <Catalog model={model} />
+  )
+}

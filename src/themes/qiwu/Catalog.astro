@@ -1,0 +1,139 @@
+---
+import type { CatalogPageModel } from '../../features/storefront/models';
+import ProductCard from './ProductCard.astro';
+import CatalogSort from '../../features/storefront/controls/CatalogSort.astro';
+import CatalogPagination from '../../features/storefront/controls/CatalogPagination.astro';
+import { t } from '../../features/i18n/t';
+
+/**
+ * STORE-OWNED. Edit freely — this file belongs to your store.
+ *
+ * The catalog, rendered at both `/` and `/products`. It performs no queries and
+ * parses no query parameters: every product, link, and URL on `model` is
+ * already built and bounded.
+ *
+ * Keep <CatalogSort> and <CatalogPagination>. Their hrefs encode the query
+ * semantics the catalog's canonical URLs and caching depend on, and their
+ * landmarks and rel hints are what make a paginated series legible to crawlers.
+ *
+ * See CUSTOMIZING.md for the full contract.
+ */
+interface Props {
+  model: CatalogPageModel;
+}
+
+const { model } = Astro.props;
+const locale = model.locale ?? 'en';
+
+// The model carries no path, but every sort link is built from the route's own
+// path, so `/` (or `/zh`) vs `/products` is readable from it. The hero is for the
+// store's front door only: home, first page.
+const sortPath = model.sort.options[0]
+  ? new URL(model.sort.options[0].href, 'https://x.invalid').pathname.replace(/^\/zh(?=\/|$)/, '') || '/'
+  : '';
+const isHome = sortPath === '/' && model.pagination.page === 1;
+const firstCategory = model.categories[0];
+const tileTones = ['primary', 'promo', 'sage', 'sand'];
+---
+
+{
+  isHome && (
+    <>
+      <section class="qiwu-hero" aria-labelledby="qiwu-hero-title">
+        <div class="qiwu-hero__body">
+          <p class="qiwu-eyebrow">{t(locale, 'home.eyebrow')}</p>
+          <h1 id="qiwu-hero-title" class="qiwu-hero__title">{t(locale, 'home.heading')}</h1>
+          <p class="qiwu-hero__sub">{t(locale, 'home.sub')}</p>
+          <div class="qiwu-hero__actions">
+            <a href="/products" class="qiwu-btn qiwu-btn--filled">{t(locale, 'home.ctaShop')}</a>
+            {firstCategory && (
+              <a href={firstCategory.href} class="qiwu-btn qiwu-btn--outlined">
+                {t(locale, 'home.ctaCategory', { name: firstCategory.text })}
+              </a>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <ul class="qiwu-values">
+        {['handmade', 'packed', 'easy'].map((key) => (
+          <li class={`qiwu-values__item qiwu-values__item--${key}`}>
+            <strong>{t(locale, `home.value.${key}.title` as any)}</strong>
+            <span>{t(locale, `home.value.${key}.body` as any)}</span>
+          </li>
+        ))}
+      </ul>
+
+      {model.categories.length > 0 && (
+        <section class="qiwu-tiles" aria-labelledby="qiwu-tiles-title">
+          <h2 id="qiwu-tiles-title" class="qiwu-section-title">{t(locale, 'home.categories')}</h2>
+          <ul>
+            {model.categories.map((category, i) => (
+              <li>
+                <a href={category.href} class={`qiwu-tile qiwu-tile--${tileTones[i % tileTones.length]}`}>
+                  {category.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  )
+}
+
+<div class="mb-8 md:mb-10">
+  <p class="qiwu-eyebrow">{model.eyebrow}</p>
+  {
+    isHome ? (
+      <h2 class="qiwu-h1 qiwu-brush">{model.heading}</h2>
+    ) : (
+      <h1 class="qiwu-h1 qiwu-brush">{model.heading}</h1>
+    )
+  }
+</div>
+
+{
+  !isHome && model.categories.length > 0 && (
+    <nav aria-label={t(locale, 'catalog.categories')} class="qiwu-chips mb-8">
+      {model.categories.map((category) => (
+        <a href={category.href} class="qiwu-chip">
+          {category.text}
+        </a>
+      ))}
+    </nav>
+  )
+}
+
+<CatalogSort model={model.sort} class="qiwu-sort" locale={locale} />
+
+{
+  /* role="status" is the contract, not the wording: an empty catalog must
+     announce itself to assistive technology rather than rendering a blank
+     grid. Reword it freely; keep the role and keep it non-empty.
+     With filters active, "nothing yet" would be wrong: the shop has products,
+     the filters just exclude them. That state gets its own message (the same
+     words the filter control uses) and a way out. */
+  model.products.length === 0 &&
+    (model.filters?.active ? (
+      <p role="status" class="qiwu-empty qiwu-empty--filtered">
+        <strong>{t(locale, 'filter.none')}</strong>
+        {model.filters.clearHref && (
+          <a href={model.filters.clearHref} class="qiwu-btn qiwu-btn--outlined">
+            {t(locale, 'filter.clear')}
+          </a>
+        )}
+      </p>
+    ) : (
+      <p role="status" class="qiwu-empty">
+        <strong>{t(locale, 'catalog.emptyTitle')}</strong>
+        <span>{t(locale, 'catalog.emptyBody')}</span>
+      </p>
+    ))
+}
+
+<ul class="qiwu-grid qiwu-grid--4">
+  {model.products.map((card, i) => <ProductCard card={card} index={i} locale={locale} />)}
+</ul>
+
+<CatalogPagination model={model.pagination} class="qiwu-pagination" locale={locale} />

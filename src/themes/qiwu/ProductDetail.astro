@@ -1,0 +1,221 @@
+---
+import type { ProductDetailModel, ProductPurchaseModel } from '../../features/storefront/models';
+import ProductCard from './ProductCard.astro';
+import ProductGallery from '../../features/storefront/controls/ProductGallery.astro';
+import ProductPurchaseForm from '../../features/storefront/controls/ProductPurchaseForm.astro';
+import StoreRating from '../../features/storefront/controls/StoreRating.astro';
+import { t } from '../../features/i18n/t';
+
+/**
+ * STORE-OWNED. Edit freely — this file belongs to your store.
+ *
+ * Composition only. Every price, URL, availability flag, and image on `model`
+ * is already resolved; the route owns the 404, the metadata, and the JSON-LD.
+ *
+ * Keep <ProductGallery> and <ProductPurchaseForm>. The gallery owns the anchors
+ * the variant selector scrolls to and the LCP treatment on the first frame; the
+ * purchase form owns the field names, the sold-out states, and `data-fullpage`,
+ * without which Buy now is captured by the cart drawer instead of navigating.
+ *
+ * See CUSTOMIZING.md for the full contract.
+ */
+interface Props {
+  model: ProductDetailModel;
+  purchase: ProductPurchaseModel;
+}
+
+const { model, purchase } = Astro.props;
+const locale = model.locale ?? 'en';
+// "Save {amount}" / 「省 {amount}」: the amount sits in its own element so the
+// variant script can rewrite it; the words around it come from the catalog.
+const [savePre = '', savePost = ''] = t(locale, 'product.save', { amount: '\u0001' }).split('\u0001');
+---
+
+<a href={model.backHref} class="qiwu-back">&larr; {t(locale, 'product.backToShop')}</a>
+
+{model.error && <p role="alert" class="qiwu-note">{model.error}</p>}
+
+<div class="qiwu-pdp mt-4 grid gap-8 md:grid-cols-2 md:gap-14">
+  <ProductGallery
+    images={model.images}
+    hero={model.heroImage}
+    soldOut={model.soldOut}
+    locale={locale}
+    class="reveal qiwu-gallery"
+  />
+
+  <div class="reveal flex flex-col" style="animation-delay:90ms">
+    {
+      model.categories.length > 0 && (
+        <div class="qiwu-pdp__cats">
+          {model.categories.map((category) => (
+            <a href={category.href}>{category.text}</a>
+          ))}
+        </div>
+      )
+    }
+
+    <h1 class="qiwu-pdp__title qiwu-brush">{model.name}</h1>
+    {model.digitalDelivery && <p class="qiwu-tag">{t(locale, 'product.digitalDownload')}</p>}
+    {
+      model.rating && (
+        <a href="#reviews" class="qiwu-pdp__rating">
+          <StoreRating rating={model.rating} locale={locale} />
+        </a>
+      )
+    }
+    {/* Price block (spec 2.4): current price, struck-through original and a
+        "Save" badge. The variant script rewrites [data-compare-at-display] and
+        [data-savings-display] and toggles their `hidden`; the wrappers hide
+        themselves with :has() so no orphan "Was" / "Save" words remain. */}
+    <div class="qiwu-pdp__pricebox">
+      <p
+        class="qiwu-pdp__price"
+        data-price-display
+        data-base={model.priceCents}
+        data-currency={model.currency}
+      >
+        {model.priceVaries && <span>{t(locale, 'product.from')}</span>}
+        {model.formattedPrice}
+      </p>
+      {
+        model.onSale && (
+          <>
+            <span class="qiwu-pdp__was">
+              <span class="sr-only">{t(locale, 'product.wasPrice')}</span>
+              <s data-compare-at-display hidden={!model.compareAtPrice}>
+                {model.compareAtPrice}
+              </s>
+            </span>
+            <span class="qiwu-badge qiwu-badge--sale qiwu-pdp__save">
+              {savePre}
+              <span data-savings-display hidden={!model.savings}>
+                {model.savings}
+              </span>
+              {savePost}
+            </span>
+          </>
+        )
+      }
+    </div>
+    {
+      /* data-low-stock is the contract, not the wording. Reword or restyle it
+         freely; keep the marker so scarcity stays distinguishable from normal
+         availability without pinning copy. */
+      model.lowStock && (
+        <p data-low-stock class="mt-3">
+          <span class="qiwu-badge qiwu-badge--low">{t(locale, 'product.lowStock')}</span>
+        </p>
+      )
+    }
+    {
+      model.descriptionHtml && (
+        <div class="markdown-content" set:html={model.descriptionHtml} />
+      )
+    }
+
+    <div
+      class="qiwu-buy"
+      data-label-decrease={t(locale, 'cart.decrease')}
+      data-label-increase={t(locale, 'cart.increase')}
+      data-label-max={t(locale, 'cart.max', { n: '{n}' })}
+    >
+      <ProductPurchaseForm model={purchase} locale={locale} />
+    </div>
+
+    {/* Share — hidden until JS confirms the browser can share or copy. Uses the
+        Web Share API (mobile/native sheet) with a clipboard-copy fallback. */}
+    <button
+      type="button"
+      data-share
+      data-share-title={model.name}
+      class="qiwu-share mt-4 hidden w-fit items-center gap-2 transition"
+    >
+      <svg
+        width="18"
+        height="18"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="18" cy="5" r="3" />
+        <circle cx="6" cy="12" r="3" />
+        <circle cx="18" cy="19" r="3" />
+        <line x1="8.6" y1="13.5" x2="15.4" y2="17.5" />
+        <line x1="15.4" y1="6.5" x2="8.6" y2="10.5" />
+      </svg>
+      <span data-share-label>{t(locale, 'share.label')}</span>
+    </button>
+  </div>
+</div>
+
+{
+  model.related.length > 0 && (
+    <section class="qiwu-related">
+      <h2 class="qiwu-brush">{t(locale, 'product.related')}</h2>
+      <ul class="qiwu-grid qiwu-grid--4">
+        {model.related.map((card, i) => (
+          <ProductCard card={card} index={i} headingLevel="h3" locale={locale} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Progressive enhancement: the quantity field is a plain number input that
+  // works alone. With script it gains the spec's - / + buttons (48x48 around a
+  // 56px field), clamped to 1..max, with "-" disabled at 1 and "+" at the max.
+  document.querySelectorAll('[data-purchase-qty]').forEach((box) => {
+    const input = box.querySelector('input[type="number"]');
+    const host = box.closest('[data-label-decrease]');
+    if (!(input instanceof HTMLInputElement) || !(host instanceof HTMLElement)) return;
+    const max = () => Math.max(1, Math.floor(Number(input.max)) || 99);
+    const value = () => {
+      const n = Math.floor(Number(input.value));
+      return Math.min(max(), Math.max(1, Number.isFinite(n) ? n : 1));
+    };
+    const wrap = document.createElement('div');
+    wrap.className = 'qiwu-stepper';
+    const button = (kind, label, glyph) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'qiwu-stepper__button';
+      b.dataset.qtyStep = kind;
+      b.setAttribute('aria-label', label);
+      const g = document.createElement('span');
+      g.setAttribute('aria-hidden', 'true');
+      g.textContent = glyph;
+      b.append(g);
+      return b;
+    };
+    const minus = button('minus', host.dataset.labelDecrease, '\u2212');
+    const plus = button('plus', host.dataset.labelIncrease, '+');
+    const hint = document.createElement('span');
+    hint.className = 'qiwu-stepper__hint';
+    hint.setAttribute('role', 'status');
+    input.before(wrap);
+    wrap.append(minus, input, plus);
+    wrap.after(hint);
+    const sync = () => {
+      const v = value();
+      minus.disabled = v <= 1;
+      plus.disabled = v >= max();
+      hint.textContent = v >= max() ? (host.dataset.labelMax || '').replace('{n}', String(max())) : '';
+    };
+    const set = (v) => {
+      input.value = String(v);
+      sync();
+    };
+    minus.addEventListener('click', () => set(value() - 1));
+    plus.addEventListener('click', () => set(value() + 1));
+    input.addEventListener('input', sync);
+    input.addEventListener('change', () => set(value()));
+    sync();
+  });
+</script>

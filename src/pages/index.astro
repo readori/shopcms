@@ -1,0 +1,36 @@
+---
+import { env } from 'cloudflare:workers';
+import Layout from '../layouts/Layout.astro';
+import ProductList from '../features/products/ProductList.astro';
+import { resolveHomePath } from '../features/settings/home';
+import JsonLd from '../components/JsonLd.astro';
+import { getConfig } from '../config';
+import { getLocale } from '../features/i18n/locales';
+import { publicOrigin } from '../features/http/origin';
+import { mediaUrl } from '../features/media/url';
+import { buildOrganizationJsonLd, buildWebSiteJsonLd } from '../features/seo/jsonld';
+
+// A store can point `/` at a page or a single product instead of the catalog.
+// Rewriting rather than duplicating those templates keeps one implementation of
+// each, and it makes the canonical URL resolve to the real page — so the same
+// content served at `/` and at `/pages/<slug>` is not two indexable copies.
+// Anything unresolvable (never set, unpublished, deleted, deactivated) falls
+// through to the catalog: a 404 homepage would be edge-cached for everyone.
+const homePath = await resolveHomePath(env.DB, Astro.locals.settings?.homePage);
+if (homePath) return Astro.rewrite(homePath);
+
+const locale = getLocale(Astro.locals);
+const origin = publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN);
+const logoKey = Astro.locals.settings?.logoImageKey ?? null;
+const site = {
+  locale,
+  origin,
+  storeName: Astro.locals.settings?.storeName ?? getConfig().storeName,
+  logoUrl: logoKey ? new URL(mediaUrl(logoKey, getConfig().images.baseUrl), origin).href : null,
+};
+---
+
+<Layout>
+  <JsonLd slot="head" data={[buildOrganizationJsonLd(site), buildWebSiteJsonLd(site)]} />
+  <ProductList />
+</Layout>

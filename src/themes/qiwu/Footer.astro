@@ -1,0 +1,36 @@
+---
+import type { StorefrontShellModel } from '../../features/storefront/models';
+import { t } from '../../features/i18n/t';
+
+/**
+ * STORE-OWNED. Edit freely — this file belongs to your store.
+ *
+ * Footer links come from the merchant's navigation menu, already filtered to
+ * targets that are actually publishable, so nothing here can render a dead
+ * link. Like the header, this renders on every page.
+ */
+interface Props {
+  model: StorefrontShellModel;
+}
+
+const { model } = Astro.props;
+const locale = model.locale;
+---
+
+<footer class="qiwu-footer">
+  <div class="qiwu-footer__inner">
+    <div class="qiwu-footer__brand">
+      <p class="qiwu-footer__name">{model.storeName}</p>
+      <p class="qiwu-footer__copy">&copy; {model.storeName}</p>
+    </div>
+    {
+      model.footerLinks.length > 0 && (
+        <nav aria-label={t(locale, 'nav.footer')}>
+          {model.footerLinks.map((link) => (
+            <a href={link.href}>{link.text}</a>
+          ))}
+        </nav>
+      )
+    }
+  </div>
+</footer>

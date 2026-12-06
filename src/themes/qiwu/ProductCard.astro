@@ -1,0 +1,72 @@
+---
+import type { ProductCardModel } from '../../features/storefront/models';
+import StoreImage from '../../features/storefront/controls/StoreImage.astro';
+import StoreRating from '../../features/storefront/controls/StoreRating.astro';
+import { DEFAULT_LOCALE, type Locale } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+
+/**
+ * STORE-OWNED. Edit freely — this file belongs to your store, and upstream will
+ * not rewrite it. It renders every product card on the storefront: catalog,
+ * category, search, and recommendations.
+ *
+ * The contract, in full:
+ *   - `card` is a ProductCardModel. Its URLs, price string, and availability
+ *     are already resolved; do not recompute them.
+ *   - Render the image through <StoreImage>. It owns responsive attributes and
+ *     LCP behavior; copying its markup to change spacing loses both.
+ *   - `card.inStock` is a boolean on purpose. Exact stock counts are private.
+ *
+ * See CUSTOMIZING.md for the full store-owned surface.
+ */
+interface Props {
+  card: ProductCardModel;
+  /** Stagger index for the page-load reveal (capped at 8 steps). */
+  index?: number;
+  /** Heading level for the card title, so cards nested under a section heading
+   *  keep the document outline correct. */
+  headingLevel?: 'h2' | 'h3';
+  /** Render language; the parent template passes its model's locale. */
+  locale?: Locale;
+}
+
+const { card, index = 0, headingLevel = 'h2', locale = DEFAULT_LOCALE } = Astro.props;
+const Heading = headingLevel;
+---
+
+<li class="reveal qiwu-card" style={`animation-delay:${Math.min(index, 8) * 60}ms`}>
+  <a href={card.href} class="block">
+    <div class="qiwu-card__media">
+      <StoreImage
+        image={card.image}
+        fade
+        class={`aspect-square w-full object-cover${card.inStock ? '' : ' opacity-60'}`}
+      />
+      {
+        (card.onSale || !card.inStock) && (
+          <span class="qiwu-card__badges">
+            {card.onSale && <span class="qiwu-badge qiwu-badge--sale">{t(locale, 'product.sale')}</span>}
+            {!card.inStock && <span class="qiwu-badge qiwu-badge--soldout">{t(locale, 'product.soldOut')}</span>}
+          </span>
+        )
+      }
+    </div>
+    <Heading class="qiwu-card__name">{card.name}</Heading>
+    {/* Current price first; a struck-through compare-at follows it. A variant
+        product is onSale (badge) but has no single compare-at to strike. */}
+    <p class="qiwu-card__pricing">
+      <span class:list={['qiwu-price qiwu-card__price', { 'qiwu-card__price--sale': card.compareAtPrice }]}>
+        {card.formattedPrice}
+      </span>
+      {
+        card.compareAtPrice && (
+          <s class="qiwu-card__was">
+            <span class="sr-only">{t(locale, 'product.wasPrice')}</span>
+            {card.compareAtPrice}
+          </s>
+        )
+      }
+    </p>
+    {card.rating && <StoreRating rating={card.rating} locale={locale} class="qiwu-card__rating" />}
+  </a>
+</li>

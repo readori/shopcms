@@ -1,0 +1,37 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { catalogPath } from '../features/settings/home';
+import { getLocale } from '../features/i18n/locales';
+import { t } from '../features/i18n/t';
+
+const locale = getLocale(Astro.locals);
+// Astro renders this for unmatched routes; set the status explicitly so SSR
+// responses (and crawlers) get a real 404 rather than a 200.
+Astro.response.status = 404;
+// The catalog is at / until the home page is pointed elsewhere.
+const shopHref = catalogPath(Astro.locals.settings?.homePage);
+---
+
+<Layout title={t(locale, 'notFound.title')} description={t(locale, 'notFound.description')} noindex>
+  <section class="reveal mx-auto max-w-xl py-16 text-center sm:py-24">
+    <p class="text-xs uppercase tracking-[0.25em] text-muted">{t(locale, 'notFound.eyebrow')}</p>
+    <h1 class="mt-3 font-serif text-5xl tracking-tight sm:text-6xl">{t(locale, 'notFound.title')}</h1>
+    <p class="mx-auto mt-5 max-w-md text-sm text-muted">
+      {t(locale, 'notFound.body')}
+    </p>
+    <div class="mt-10 flex flex-wrap items-center justify-center gap-x-8 gap-y-4">
+      <a
+        href={shopHref}
+        class="inline-flex min-h-12 items-center rounded-md bg-brand px-5 py-2.5 text-xs font-medium uppercase tracking-wider text-on-brand transition hover:bg-brand-hover"
+      >
+        {t(locale, 'product.backToShop')}
+      </a>
+      <a
+        href="/search"
+        class="inline-flex min-h-12 items-center border-b border-transparent pb-0.5 text-xs uppercase tracking-widest text-muted transition hover:border-brand hover:text-brand"
+      >
+        {t(locale, 'notFound.search')}
+      </a>
+    </div>
+  </section>
+</Layout>

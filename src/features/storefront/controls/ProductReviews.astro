@@ -1,0 +1,67 @@
+---
+import type { StorefrontRating, StorefrontReview } from '../models';
+import StoreRating from './StoreRating.astro';
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { t, tn } from '../../i18n/t';
+
+/**
+ * Approved verified-purchase reviews on a product page. Renders nothing when
+ * there are none. Review text is PLAIN TEXT printed as an escaped text node
+ * (`{review.body}`, never `set:html`); `white-space: pre-line` keeps its line
+ * breaks and is the template's/theme's concern (`.product-reviews__body`).
+ *
+ * Styling hooks: `[data-product-reviews]`, `.product-reviews__summary`,
+ * `.product-reviews__list`, `[data-review]`, `.product-reviews__author`,
+ * `.product-reviews__date`, `.product-reviews__body`.
+ */
+interface Props {
+  rating?: StorefrontRating;
+  reviews: StorefrontReview[];
+  class?: string;
+  locale?: Locale;
+}
+
+const { rating, reviews, class: className = '', locale = DEFAULT_LOCALE } = Astro.props;
+---
+
+{
+  reviews.length > 0 && (
+    <section
+      id="reviews"
+      class:list={['product-reviews mt-16', className]}
+      data-product-reviews
+      aria-labelledby="product-reviews-title"
+    >
+      <h2 id="product-reviews-title" class="font-serif text-2xl">{t(locale, 'reviews.title')}</h2>
+      {rating && (
+        <p class="product-reviews__summary mt-2 flex items-center gap-3 text-sm text-muted">
+          <StoreRating rating={rating} hideCount locale={locale} />
+          <span>{tn(locale, 'reviews.summary', rating.count)}</span>
+        </p>
+      )}
+      <ul class="product-reviews__list mt-6 divide-y divide-line">
+        {reviews.map((review) => (
+          <li class="py-5" data-review>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <StoreRating
+                rating={{ value: review.rating, count: 1 }}
+                hideCount
+                label={t(locale, 'rating.single', { value: review.rating })}
+                locale={locale}
+                class="product-reviews__stars"
+              />
+              <strong class="product-reviews__author">{review.author}</strong>
+              <span class="product-reviews__badge text-xs text-muted">{t(locale, 'reviews.verified')}</span>
+              <time class="product-reviews__date text-xs text-muted" datetime={review.dateTime}>
+                {review.date}
+              </time>
+            </div>
+            {review.body && (
+              <p class="product-reviews__body mt-2" style="white-space: pre-line">{review.body}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

@@ -1,0 +1,60 @@
+---
+import { env } from 'cloudflare:workers';
+import Layout from '../../layouts/Layout.astro';
+import ContentPage from '#theme/ContentPage.astro';
+import { getConfig } from '../../config';
+import { getPublishedPageBySlug } from '../../features/pages/db';
+import { pageImageDimensions } from '../../features/media/db';
+import { getLocale } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+import JsonLd from '../../components/JsonLd.astro';
+import { buildBreadcrumbList } from '../../features/seo/jsonld';
+import { publicOrigin } from '../../features/http/origin';
+import { renderMarkdown, markdownExcerpt } from '../../features/pages/markdown';
+import { layoutRenderOptions, normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
+
+const locale = getLocale(Astro.locals);
+const { slug } = Astro.params;
+// zh: title/body come from title_zh/body_zh when set, through the same renderer.
+const page = slug ? await getPublishedPageBySlug(env.DB, slug, locale) : null;
+
+// Drafts are indistinguishable from missing pages here — the query filters on
+// published, so an unpublished slug is a 404 rather than a private preview.
+if (!page) {
+  // Middleware only stores 200s in the shared cache, so no-store is about caches
+  // we do NOT control: 404 is heuristically cacheable, and a browser or proxy
+  // holding one would keep serving it after the page goes live.
+  return new Response('Not found', {
+    status: 404,
+    headers: { 'cache-control': 'no-store' },
+  });
+}
+
+// One indexed read, on an edge-cached route, so body images can carry their
+// intrinsic size and stop shifting the layout when they load.
+const dimensions = await pageImageDimensions(env.DB, page.id);
+const layout = normalizePageLayout(page.layout);
+const html = renderMarkdown(page.body_markdown, {
+  baseUrl: getConfig().images.baseUrl,
+  dimensions,
+  ...layoutRenderOptions(layout),
+});
+const description = markdownExcerpt(page.body_markdown);
+const jsonLd = [
+  buildBreadcrumbList(
+    [
+      { name: t(locale, 'nav.home'), path: '/' },
+      { name: page.title, path: `/pages/${page.slug}` },
+    ],
+    publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN),
+    locale,
+  ),
+];
+---
+
+<Layout title={page.title} description={description}>
+  <JsonLd slot="head" data={jsonLd} />
+  <ContentPage
+    model={{ title: page.title, html, layout, layoutStyle: pageLayoutStyle(layout) }}
+  />
+</Layout>

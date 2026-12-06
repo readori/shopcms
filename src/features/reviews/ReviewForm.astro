@@ -1,0 +1,97 @@
+---
+import Turnstile from '../auth/Turnstile.astro';
+import { REVIEW_BODY_MAX, REVIEW_NAME_MAX } from './validate';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
+import { t } from '../i18n/t';
+
+/**
+ * The review form for ONE purchased product, shown on the paid order page only.
+ *
+ * Plain POST to /api/reviews — star rating is a native radio group, so it works
+ * with no JavaScript. The `token` field is the order page's own capability token
+ * (it is already in the page URL; the form just echoes it so the API can prove
+ * the buyer holds the order). Bot protection is the same Turnstile widget the
+ * login forms use, rendered only when the merchant enabled it.
+ *
+ * Styling hooks: `[data-review-form]`, `[data-review-stars]`,
+ * `[data-review-star]`, `[data-review-name]`, `[data-review-body]`,
+ * `[data-review-submit]`.
+ */
+interface Props {
+  token: string;
+  /** `prod_` public ID of the purchased product. */
+  productId: string;
+  /** What the buyer sees as the item's name. */
+  productName: string;
+  locale?: Locale;
+}
+
+const { token, productId, productName, locale = DEFAULT_LOCALE } = Astro.props;
+const idBase = `review-${productId}`;
+---
+
+<form
+  method="POST"
+  action="/api/reviews"
+  class="order-review-form rounded-lg border border-line bg-surface p-5"
+  data-review-form
+>
+  <input type="hidden" name="token" value={token} />
+  <input type="hidden" name="product_id" value={productId} />
+  <input type="hidden" name="locale" value={locale} />
+
+  <fieldset class="space-y-4">
+    <legend class="font-medium">{productName}</legend>
+
+    <div role="radiogroup" aria-labelledby={`${idBase}-rating`} data-review-stars>
+      <span id={`${idBase}-rating`} class="mb-1 block text-sm text-muted">{t(locale, 'review.rating')}</span>
+      <div class="flex flex-wrap gap-2">
+        {
+          [1, 2, 3, 4, 5].map((n) => (
+            <label class="inline-flex min-h-12 min-w-12 cursor-pointer items-center justify-center gap-1 rounded border border-line px-3 text-sm has-[:checked]:border-brand has-[:checked]:bg-brand has-[:checked]:text-on-brand" data-review-star={n}>
+              <input type="radio" name="rating" value={n} required class="sr-only" />
+              <span aria-hidden="true">{n}★</span>
+              <span class="sr-only">{t(locale, n === 1 ? 'review.star.one' : 'review.star.other', { n })}</span>
+            </label>
+          ))
+        }
+      </div>
+    </div>
+
+    <div>
+      <label for={`${idBase}-name`} class="mb-1 block text-sm text-muted">{t(locale, 'review.name')}</label>
+      <input
+        id={`${idBase}-name`}
+        type="text"
+        name="name"
+        required
+        maxlength={REVIEW_NAME_MAX}
+        autocomplete="nickname"
+        class="w-full max-w-sm rounded border border-line px-3 py-2"
+        data-review-name
+      />
+      <p class="mt-1 text-xs text-muted">{t(locale, 'review.nameHint')}</p>
+    </div>
+
+    <div>
+      <label for={`${idBase}-body`} class="mb-1 block text-sm text-muted">{t(locale, 'review.body')}</label>
+      <textarea
+        id={`${idBase}-body`}
+        name="body"
+        rows="4"
+        maxlength={REVIEW_BODY_MAX}
+        class="w-full rounded border border-line px-3 py-2"
+        data-review-body></textarea>
+    </div>
+
+    <Turnstile />
+
+    <button
+      type="submit"
+      class="rounded-md bg-brand px-6 py-3 text-sm font-medium text-on-brand hover:bg-brand-hover"
+      data-review-submit
+    >
+      {t(locale, 'review.submit')}
+    </button>
+  </fieldset>
+</form>

@@ -1,0 +1,72 @@
+---
+import type { Locale } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+
+/**
+ * STORE-OWNED. Mobile bottom sheet for the catalog filters (spec 2.15).
+ *
+ * Progressive enhancement over the upstream control: without script the filters
+ * are a plain <details> disclosure. With script, on compact widths the
+ * "Filters" summary opens this <dialog> and the SAME form element moves into it
+ * (so field state and names are untouched), moving back when it closes. On wide
+ * screens nothing moves; the sidebar is just the open disclosure.
+ */
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+---
+
+<template data-filter-sheet>
+  <dialog class="qiwu-sheet" aria-labelledby="qiwu-sheet-title">
+    <div class="qiwu-sheet__panel">
+      <div class="qiwu-sheet__head">
+        <h2 id="qiwu-sheet-title">{t(locale, 'filter.title')}</h2>
+        <button type="button" class="qiwu-sheet__close" data-sheet-close aria-label={t(locale, 'filter.close')}>
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="qiwu-sheet__body" data-sheet-body></div>
+    </div>
+  </dialog>
+</template>
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  const root = document.querySelector('[data-catalog-filters]');
+  const tpl = document.querySelector('template[data-filter-sheet]');
+  const details = root && root.querySelector('[data-filter-disclosure]');
+  const summary = root && root.querySelector('[data-filter-open]');
+  const form = root && root.querySelector('[data-filter-form]');
+  if (tpl && details && summary && form && typeof HTMLDialogElement === 'function') {
+    const wide = matchMedia('(min-width: 52.5rem)');
+    const dialog = tpl.content.firstElementChild.cloneNode(true);
+    const body = dialog.querySelector('[data-sheet-body]');
+    document.body.append(dialog);
+    const layout = () => {
+      if (dialog.open) dialog.close();
+      if (wide.matches) {
+        details.open = true;
+        summary.removeAttribute('role');
+      } else {
+        details.open = false;
+        summary.setAttribute('role', 'button');
+        summary.setAttribute('aria-haspopup', 'dialog');
+      }
+    };
+    summary.addEventListener('click', (e) => {
+      if (wide.matches) return;
+      e.preventDefault();
+      body.append(form);
+      dialog.showModal();
+    });
+    dialog.addEventListener('close', () => details.append(form));
+    dialog.addEventListener('click', (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+    dialog.querySelector('[data-sheet-close]').addEventListener('click', () => dialog.close());
+    wide.addEventListener('change', layout);
+    layout();
+    root.dataset.sheet = 'ready';
+  }
+</script>

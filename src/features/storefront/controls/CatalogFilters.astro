@@ -1,0 +1,162 @@
+---
+import type { StorefrontFiltersModel } from '../models';
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { t, tn } from '../../i18n/t';
+
+/**
+ * Catalog filters for /products and /categories/<slug>.
+ *
+ * Owns the contract with the server: a plain GET form whose field names are
+ * `cat` (repeatable), `min`, `max` and `stock=in`, plus the hidden sort state;
+ * chips are ordinary links to the same list minus one condition. All of it works
+ * without JavaScript. Restyle freely, but keep those names and the chip links.
+ *
+ * The form sits inside a `<details>` so a narrow screen gets a collapsed
+ * "Filters" disclosure with no script at all; a theme can enhance that into a
+ * bottom-sheet `<dialog>` (open it from `[data-filter-open]`, move the form in)
+ * or force it open on desktop with CSS/`open`.
+ *
+ * Styling hooks: `[data-catalog-filters]`, `[data-filter-chips]`,
+ * `[data-filter-chip]`, `[data-filter-clear]`, `[data-filter-count]`,
+ * `[data-filter-disclosure]`, `[data-filter-form]`, `[data-filter-group=
+ * "category|price|stock"]`, `[data-filter-apply]`, `[data-filter-empty]`.
+ */
+interface Props {
+  model: StorefrontFiltersModel;
+  class?: string;
+  locale?: Locale;
+}
+
+const { model, class: className = '', locale = DEFAULT_LOCALE } = Astro.props;
+---
+
+<section
+  class:list={['catalog-filters', className]}
+  data-catalog-filters
+  data-filters-active={model.active ? 'true' : undefined}
+  aria-labelledby="catalog-filters-title"
+>
+  <h2 id="catalog-filters-title" class="sr-only">{t(locale, 'filter.title')}</h2>
+
+  {
+    model.chips.length > 0 && (
+      <div class="catalog-filters__active mb-4 flex flex-wrap items-center gap-2">
+        <ul class="flex flex-wrap gap-2" data-filter-chips aria-label={t(locale, 'filter.active')}>
+          {model.chips.map((chip) => (
+            <li>
+              <a
+                href={chip.removeHref}
+                class="filter-chip inline-flex items-center gap-1 rounded border border-line px-3 py-1 text-sm hover:border-brand"
+                data-filter-chip={chip.key}
+                aria-label={chip.ariaLabel}
+              >
+                <span>{chip.label}</span>
+                <span aria-hidden="true">×</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        {model.clearHref && (
+          <a href={model.clearHref} class="filter-clear text-sm underline" data-filter-clear>
+            {t(locale, 'filter.clear')}
+          </a>
+        )}
+      </div>
+    )
+  }
+
+  <p class="catalog-filters__count mb-3 text-sm text-muted" data-filter-count role="status">
+    {tn(locale, 'filter.results', model.resultCount)}
+  </p>
+
+  <details class="catalog-filters__disclosure" data-filter-disclosure open={model.active ? true : undefined}>
+    <summary class="catalog-filters__toggle cursor-pointer text-sm font-medium" data-filter-open>
+      {t(locale, 'filter.open')}
+    </summary>
+
+    <form method="get" action={model.action} class="catalog-filters__form mt-4 space-y-5" data-filter-form>
+      {model.hidden.map((field) => <input type="hidden" name={field.name} value={field.value} />)}
+
+      {
+        model.categories.length > 0 && (
+          <fieldset class="space-y-1" data-filter-group="category">
+            <legend class="mb-1 text-sm font-medium">{t(locale, 'filter.category')}</legend>
+            <ul>
+              {model.categories.map((option) => (
+                <li style={option.depth > 0 ? `padding-inline-start:${option.depth}rem` : undefined}>
+                  <label class="flex min-h-12 items-center gap-2 text-sm">
+                    <input type="checkbox" name="cat" value={option.value} checked={option.checked} />
+                    <span>{option.label}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </fieldset>
+        )
+      }
+
+      <fieldset class="space-y-2" data-filter-group="price">
+        <legend class="mb-1 text-sm font-medium">
+          {t(locale, 'filter.price', { currency: model.price.currency })}
+        </legend>
+        <div class="flex items-center gap-3">
+          <label class="text-sm">
+            <span class="block">{t(locale, 'filter.priceMin')}</span>
+            <input
+              type="number"
+              name="min"
+              inputmode="numeric"
+              min="0"
+              max="9999999"
+              step="1"
+              value={model.price.min}
+              class="w-24 rounded border border-line px-2 py-2"
+            />
+          </label>
+          <label class="text-sm">
+            <span class="block">{t(locale, 'filter.priceMax')}</span>
+            <input
+              type="number"
+              name="max"
+              inputmode="numeric"
+              min="0"
+              max="9999999"
+              step="1"
+              value={model.price.max}
+              class="w-24 rounded border border-line px-2 py-2"
+            />
+          </label>
+        </div>
+      </fieldset>
+
+      <fieldset data-filter-group="stock">
+        <legend class="sr-only">{t(locale, 'filter.availability')}</legend>
+        <label class="flex min-h-12 items-center gap-2 text-sm">
+          <input type="checkbox" name="stock" value="in" checked={model.inStock} />
+          <span>{t(locale, 'filter.inStockOnly')}</span>
+        </label>
+      </fieldset>
+
+      <button
+        type="submit"
+        class="rounded-md bg-brand px-6 py-3 text-sm font-medium text-on-brand hover:bg-brand-hover"
+        data-filter-apply
+      >
+        {t(locale, 'filter.apply')}
+      </button>
+    </form>
+  </details>
+
+  {
+    model.active && model.resultCount === 0 && (
+      <p class="catalog-filters__empty mt-4 text-sm" role="status" data-filter-empty>
+        {t(locale, 'filter.none')}{' '}
+        {model.clearHref && (
+          <a href={model.clearHref} class="underline">
+            {t(locale, 'filter.clear')}
+          </a>
+        )}
+      </p>
+    )
+  }
+</section>

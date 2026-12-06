@@ -1,0 +1,91 @@
+---
+import { stepperState } from '../qty';
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { t } from '../../i18n/t';
+
+/**
+ * Quantity stepper for one cart line: "−", the number field, "+" and Update, all
+ * in ONE update form so it works with no JavaScript. The two step buttons are
+ * submit buttons carrying the target quantity (`name="step" value="n±1"`); the
+ * number field (`name="qty"`) keeps manual entry, and /api/cart prefers `step`
+ * when present. (The buttons cannot also be named `qty`: a form submits the
+ * clicked button AND the number field, and which one `get('qty')` returns would
+ * depend on their order.) "−" is disabled at 1 (removing a line has its own
+ * button) and "+" at the line's maximum, where "max N" appears.
+ *
+ * Enter in the number field submits the FIRST submit button in the form, so a
+ * nameless, invisible default comes first: it carries no `step`, which makes
+ * Enter mean "Update to what is typed" instead of "−". Styling hooks:
+ * `[data-qty-stepper]`, `[data-qty-minus]`, `[data-qty-plus]`, `[data-qty-input]`,
+ * `[data-qty-update]`, `[data-qty-max]`.
+ */
+interface Props {
+  /** The exact cart line key (the update action addresses the line by it). */
+  lineKey: string;
+  qty: number;
+  /** Available stock for the line (variant stock when it has a variant). */
+  stock: number;
+  action?: string;
+  class?: string;
+  locale?: Locale;
+}
+
+const {
+  lineKey,
+  qty,
+  stock,
+  action = '/api/cart',
+  class: className = '',
+  locale = DEFAULT_LOCALE,
+} = Astro.props;
+const state = stepperState(qty, stock);
+---
+
+<form method="POST" action={action} class:list={['qty-stepper inline-flex items-center gap-1', className]} data-qty-stepper>
+  <input type="hidden" name="_action" value="update" />
+  <input type="hidden" name="key" value={lineKey} />
+  <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
+  <button
+    type="submit"
+    name="step"
+    value={state.minusQty}
+    disabled={state.minusDisabled}
+    aria-label={t(locale, 'cart.decrease')}
+    class="qty-stepper__button min-h-12 min-w-12 rounded border border-line"
+    data-qty-minus
+  >
+    <span aria-hidden="true">−</span>
+  </button>
+  <input
+    type="number"
+    name="qty"
+    min="0"
+    max={state.max}
+    value={state.qty}
+    inputmode="numeric"
+    aria-label={t(locale, 'cart.quantity')}
+    class="qty-stepper__input w-14 border-b border-line bg-transparent py-1 text-center tabular-nums focus:border-brand focus:outline-none"
+    data-qty-input
+  />
+  <button
+    type="submit"
+    name="step"
+    value={state.plusQty}
+    disabled={state.plusDisabled}
+    aria-label={t(locale, 'cart.increase')}
+    class="qty-stepper__button min-h-12 min-w-12 rounded border border-line"
+    data-qty-plus
+  >
+    <span aria-hidden="true">+</span>
+  </button>
+  <button type="submit" class="text-xs uppercase tracking-widest text-faint hover:text-brand" data-qty-update>
+    {t(locale, 'cart.update')}
+  </button>
+  {
+    state.showMaxHint && (
+      <span class="qty-stepper__max text-xs text-muted" data-qty-max>
+        {t(locale, 'cart.max', { n: state.max })}
+      </span>
+    )
+  }
+</form>

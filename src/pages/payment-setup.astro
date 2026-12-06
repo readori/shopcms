@@ -1,0 +1,115 @@
+---
+export const prerender = false;
+import Layout from '../layouts/Layout.astro';
+import { getLocale } from '../features/i18n/locales';
+import { t } from '../features/i18n/t';
+
+// Reached from the cart when a buyer taps a payment method that isn't configured
+// yet. It's owner-facing setup help — how to turn that rail on — so the store can
+// graduate from Demo to real payments without leaving a dead button.
+const locale = getLocale(Astro.locals);
+const method = (Astro.url.searchParams.get('method') ?? '').toLowerCase();
+const origin = Astro.url.origin;
+
+interface Guide {
+  title: string;
+  intro: string;
+  steps: string[];
+}
+const GUIDES: Record<string, Guide> = {
+  stripe: {
+    title: t(locale, 'setup.stripe.title'),
+    intro: t(locale, 'setup.stripe.intro'),
+    steps: [
+      t(locale, 'setup.stripe.step1'),
+      t(locale, 'setup.stripe.step2'),
+      t(locale, 'setup.stripe.step3', { origin }),
+      t(locale, 'setup.stripe.step4'),
+    ],
+  },
+  lightning: {
+    title: t(locale, 'setup.lightning.title'),
+    intro: t(locale, 'setup.lightning.intro'),
+    steps: [
+      t(locale, 'setup.lightning.step1'),
+      t(locale, 'setup.lightning.step2'),
+      t(locale, 'setup.lightning.step3'),
+    ],
+  },
+  paypal: {
+    title: t(locale, 'setup.paypal.title'),
+    intro: t(locale, 'setup.paypal.intro'),
+    steps: [
+      t(locale, 'setup.paypal.step1'),
+      t(locale, 'setup.paypal.step2'),
+      t(locale, 'setup.paypal.step3', { origin }),
+    ],
+  },
+  alipay: {
+    title: t(locale, 'setup.alipay.title'),
+    intro: t(locale, 'setup.alipay.intro'),
+    steps: [
+      t(locale, 'setup.alipay.step1'),
+      t(locale, 'setup.alipay.step2'),
+      t(locale, 'setup.alipay.step3', { origin }),
+    ],
+  },
+  wechatpay: {
+    title: t(locale, 'setup.wechatpay.title'),
+    intro: t(locale, 'setup.wechatpay.intro'),
+    steps: [
+      t(locale, 'setup.wechatpay.step1'),
+      t(locale, 'setup.wechatpay.step2'),
+      t(locale, 'setup.wechatpay.step3', { origin }),
+    ],
+  },
+  opennode: {
+    title: t(locale, 'setup.opennode.title'),
+    intro: t(locale, 'setup.opennode.intro'),
+    steps: [
+      t(locale, 'setup.opennode.step1'),
+      t(locale, 'setup.opennode.step2'),
+      t(locale, 'setup.opennode.step3', { origin }),
+    ],
+  },
+};
+const guide = GUIDES[method] ?? null;
+---
+
+<Layout title={t(locale, 'setup.title')} description={t(locale, 'setup.description')} noindex>
+  <div class="mx-auto max-w-xl py-8">
+    <a href="/cart" class="text-xs uppercase tracking-widest text-faint hover:text-brand">
+      &larr; {t(locale, 'setup.back')}
+    </a>
+
+    {
+      guide ? (
+        <>
+          <h1 class="mt-4 font-serif text-3xl tracking-tight">{guide.title}</h1>
+          <p class="mt-3 text-muted">{guide.intro}</p>
+          <ol class="mt-6 space-y-3">
+            {guide.steps.map((s, i) => (
+              <li class="flex gap-3 text-sm">
+                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/10 text-xs font-medium text-brand">
+                  {i + 1}
+                </span>
+                <span class="pt-0.5 text-muted">{s}</span>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <>
+          <h1 class="mt-4 font-serif text-3xl tracking-tight">{t(locale, 'setup.title')}</h1>
+          <p class="mt-3 text-muted">
+            {t(locale, 'setup.generic')}
+          </p>
+        </>
+      )
+    }
+
+    <div class="mt-8 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      {t(locale, 'setup.demoPre')}<strong class="font-semibold">{t(locale, 'setup.demoStrong')}</strong>{t(locale, 'setup.demoPost')}
+    </div>
+  </div>
+</Layout>

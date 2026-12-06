@@ -1,0 +1,256 @@
+---
+import { env } from 'cloudflare:workers';
+import Layout from '../../layouts/Layout.astro';
+import { formatPrice, getConfig } from '../../config';
+import { getOrderByPublicId, listOrderItems, listOrderItemsWithImages } from '../../features/orders/db';
+import { orderNumber } from '../../features/orders/number';
+import { isLegacyPublicId, publicIdToken } from '../../features/ids/publicId.ts';
+import { isAccessToken } from '../../features/ids/token.ts';
+import { resolveAccessToken } from '../../features/orders/guestAccess.ts';
+import { clearCart } from '../../features/cart/cart';
+import { getPendingByPublicId } from '../../features/payments/lightning/pending';
+import { settleRailOnLoad } from '../../features/payments/checkout/settle';
+import { CONFIRM_POLL_MAX, parsePollCount } from '../../features/payments/pollBound';
+import { catalogPath } from '../../features/settings/home';
+import { getLocale, localePrefix } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+import { localizeHref } from '../../features/i18n/href';
+import ReviewForm from '../../features/reviews/ReviewForm.astro';
+import { reviewedProductIds } from '../../features/reviews/db';
+import { isReviewSuccess, parseReviewOutcome } from '../../features/reviews/outcome';
+
+const locale = getLocale(Astro.locals);
+
+// Guest access: new orders are addressed ONLY by their otk_ access token
+// (resolved through the registry); legacy orders keep their pre-cutover
+// public-id links. A bare ord_ public ID never grants access — same not-found
+// as an unknown token.
+const { token } = Astro.params;
+let order = null;
+if (token && isAccessToken(token)) {
+  const access = await resolveAccessToken(env.DB, token);
+  order = access ? await getOrderByPublicId(env.DB, access.order_public_id) : null;
+} else if (token && isLegacyPublicId(token)) {
+  order = await getOrderByPublicId(env.DB, token);
+} else if (token) {
+  // Branded 404 (404.astro sets the status) rather than bare text. A page-level
+// rewrite re-runs middleware, so keep the locale prefix: /zh/404 is not
+// localizable and the middleware renders the 404 page in Chinese.
+  return Astro.rewrite(`${localePrefix(locale)}/404`);
+}
+
+// Redirect rails (PayPal, Alipay, WeChat Pay): the buyer lands here straight from the
+// provider, often before — or without — any notification. Ask the PROVIDER (throttled
+// per row, same idempotent settlement path as the webhook) instead of waiting for a
+// callback that may be late or unreachable. Nothing in this request's query string is
+// trusted; the pending row is found through the guest token alone.
+const REDIRECT_RAILS = ['paypal', 'alipay', 'wechatpay'];
+if (!order && token && isAccessToken(token)) {
+  const access = await resolveAccessToken(env.DB, token);
+  const pending = access ? await getPendingByPublicId(env.DB, access.order_public_id) : null;
+  if (pending && pending.status === 'pending' && REDIRECT_RAILS.includes(pending.backend)) {
+    const ctx = Astro.locals.cfContext;
+    const settled = await settleRailOnLoad(
+      pending.backend as 'paypal' | 'alipay' | 'wechatpay',
+      pending,
+      Astro.url.origin,
+      Astro.locals.settings,
+      ctx ? ctx.waitUntil.bind(ctx) : undefined,
+    );
+    if (settled && access) order = await getOrderByPublicId(env.DB, access.order_public_id);
+  }
+}
+
+// The confirming page refreshes itself a bounded number of times, then stops and says
+// so — otherwise an abandoned or failed payment polls forever. The count rides in the
+// URL (no state, no JS).
+const pollCount = parsePollCount(Astro.url.searchParams.get('c'));
+const pollingGaveUp = pollCount >= CONFIRM_POLL_MAX;
+// The middleware rewrites /zh/... to the unprefixed route and only localizes <a>/<form>
+// attributes, so a <meta refresh> target has to carry the prefix itself.
+const refreshHref = localizeHref(`${Astro.url.pathname}?c=${pollCount + 1}`, locale);
+const checkAgainHref = Astro.url.pathname;
+
+// This page carries a capability URL: never cache it, never leak it in referrers.
+Astro.response.headers.set('cache-control', 'private, no-store');
+Astro.response.headers.set('referrer-policy', 'no-referrer');
+
+// The webhook creates the order asynchronously, so the customer can land here
+// before it exists. If found, it's confirmed — clear the cart and show it.
+// clearCart (not a raw delete) so the script-readable count cookie goes with it
+// and the header badge can't survive the purchase.
+if (order) clearCart(Astro.cookies);
+const items = order ? await listOrderItems(env.DB, order.id) : [];
+
+// Customer reference: the ord_ token portion for new orders; legacy orders keep
+// showing their previously communicated calculated number.
+const orderRef = order
+  ? (publicIdToken(order.public_id ?? '', 'order') ?? String(orderNumber(order.id, getConfig().orderNumber)))
+  : null;
+
+// Human label for the rail the order was paid on (NULL = legacy, hidden).
+const PAYMENT_LABELS: Record<string, string> = {
+  stripe: t(locale, 'order.paid.stripe'),
+  lightning: t(locale, 'order.paid.lightning'),
+  opennode: t(locale, 'order.paid.opennode'),
+  paypal: t(locale, 'order.paid.paypal'),
+  alipay: t(locale, 'order.paid.alipay'),
+  wechatpay: t(locale, 'order.paid.wechatpay'),
+  demo: t(locale, 'order.paid.demo'),
+};
+const paymentLabel = order?.payment_method ? PAYMENT_LABELS[order.payment_method] ?? null : null;
+// The catalog is at / until the home page is pointed elsewhere.
+const shopHref = catalogPath(Astro.locals.settings?.homePage);
+
+// ── Reviews block (ADR-002 §2) ────────────────────────────────────────────────
+// A paid order's holder may review each purchased product once. Items already
+// reviewed (any status) drop out; a product that no longer exists cannot be
+// reviewed. The outcome of the last submission arrives as a whitelisted code.
+const reviewOutcome = parseReviewOutcome(Astro.url.searchParams.get('review'));
+let reviewable: { productId: string; name: string }[] = [];
+if (order && order.status === 'paid' && token) {
+  const done = await reviewedProductIds(env.DB, order.id);
+  const seen = new Set<number>();
+  for (const it of await listOrderItemsWithImages(env.DB, order.id)) {
+    if (it.product_id == null || !it.product_public_id) continue;
+    if (done.has(it.product_id) || seen.has(it.product_id)) continue;
+    seen.add(it.product_id);
+    reviewable.push({ productId: it.product_public_id, name: it.name });
+  }
+}
+// ── end reviews block (data) ──────────────────────────────────────────────────
+---
+
+<Layout title={order ? t(locale, 'order.confirmedTitle') : t(locale, 'order.confirmingTitle')} noindex>
+  {
+    order ? (
+      <Fragment>
+        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'order.thanks')}</h1>
+        <p class="mb-6 text-sm text-muted">
+          {t(locale, 'order.number', { ref: orderRef ?? '' })}
+          {order.email && <Fragment>{t(locale, 'order.receipt', { email: order.email })}</Fragment>}
+        </p>
+
+        <div class="overflow-hidden rounded-lg border border-line bg-surface">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-surface text-muted">
+              <tr>
+                <th class="px-4 py-2 font-medium">{t(locale, 'order.item')}</th>
+                <th class="px-4 py-2 font-medium">{t(locale, 'order.qty')}</th>
+                <th class="px-4 py-2 font-medium">{t(locale, 'order.total')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((it) => (
+                <tr class="border-t border-line">
+                  <td class="px-4 py-2">{it.name}</td>
+                  <td class="px-4 py-2">{it.quantity}</td>
+                  <td class="px-4 py-2">
+                    {formatPrice(it.price_cents * it.quantity, order.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <p class="mt-4 text-lg font-semibold">
+          {t(locale, 'order.totalLine', { total: formatPrice(order.amount_total_cents, order.currency) })}
+        </p>
+        {items.some((item) => item.file_key) && isAccessToken(token) && (
+          <section class="mt-8 rounded-lg border border-line bg-surface p-5">
+            <h2 class="font-serif text-2xl">{t(locale, 'order.downloads')}</h2>
+            <ul class="mt-3 space-y-3">
+              {items.filter((item) => item.file_key && item.public_id).map((item) => (
+                <li class="flex flex-wrap items-center justify-between gap-3">
+                  <span>
+                    <strong>{item.file_name ?? item.name}</strong>
+                    {item.file_mime && <small class="ml-2 text-muted">{item.file_mime}</small>}
+                    {item.file_size_bytes != null && (
+                      <small class="ml-2 text-muted">{Math.ceil(item.file_size_bytes / 1024)} KB</small>
+                    )}
+                  </span>
+                  {order.refunded_cents >= order.amount_total_cents ? (
+                    <span class="text-sm text-muted">{t(locale, 'order.unavailableAfterRefund')}</span>
+                  ) : (
+                    <a
+                      href={`/order/${token}/download/${item.public_id}`}
+                      class="rounded-md bg-brand px-4 py-2 text-sm font-medium text-on-brand hover:bg-brand-hover"
+                    >{t(locale, 'order.download')}</a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {paymentLabel && (
+          <p class="mt-1 text-sm text-muted">{t(locale, 'order.paidWith', { method: paymentLabel })}</p>
+        )}
+        {/* Amounts only — the internal note is for the merchant, not the buyer. */}
+        {order.refunded_cents > 0 && (
+          <p class="mt-2 text-sm text-muted">
+            {order.refunded_cents >= order.amount_total_cents
+              ? t(locale, 'order.refunded', { amount: formatPrice(order.refunded_cents, order.currency) })
+              : t(locale, 'order.refundedPartial', {
+                  amount: formatPrice(order.refunded_cents, order.currency),
+                  remaining: formatPrice(
+                    order.amount_total_cents - order.refunded_cents,
+                    order.currency,
+                  ),
+                })}
+          </p>
+        )}
+        {/* ── Reviews block (ADR-002 §2): verified buyers only ── */}
+        {(reviewable.length > 0 || reviewOutcome) && (
+          <section id="reviews" class="order-reviews mt-10" data-order-reviews aria-labelledby="order-reviews-title">
+            <h2 id="order-reviews-title" class="font-serif text-2xl">{t(locale, 'review.heading')}</h2>
+            {reviewOutcome && (
+              <p
+                role={isReviewSuccess(reviewOutcome) ? 'status' : 'alert'}
+                class="mt-3 text-sm"
+                data-review-outcome={reviewOutcome}
+              >
+                {t(locale, `review.outcome.${reviewOutcome}` as any)}
+              </p>
+            )}
+            {reviewable.length > 0 && (
+              <Fragment>
+                <p class="mt-2 text-sm text-muted">{t(locale, 'review.intro')}</p>
+                <div class="mt-4 space-y-4">
+                  {reviewable.map((item) => (
+                    <ReviewForm token={token!} productId={item.productId} productName={item.name} locale={locale} />
+                  ))}
+                </div>
+              </Fragment>
+            )}
+          </section>
+        )}
+        {/* ── end reviews block ── */}
+        <a href={shopHref} class="mt-6 inline-block text-accent hover:underline">
+          &larr; {t(locale, 'order.continue')}
+        </a>
+      </Fragment>
+    ) : (
+      <Fragment>
+        {pollingGaveUp ? (
+          <Fragment>
+            <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'order.stillConfirmingTitle')}</h1>
+            <p class="text-muted">{t(locale, 'order.stillConfirmingBody')}</p>
+            <a href={checkAgainHref} class="mt-4 inline-block font-medium text-accent hover:underline">
+              {t(locale, 'order.checkAgain')}
+            </a>
+          </Fragment>
+        ) : (
+          <Fragment>
+            {/* Order not recorded yet — poll until it lands (no JS), for a bounded time. */}
+            <meta http-equiv="refresh" content={`3;url=${refreshHref}`} />
+            <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'order.confirmingTitle')}…</h1>
+            <p class="text-muted">
+              {t(locale, 'order.confirmingBody')}
+            </p>
+          </Fragment>
+        )}
+      </Fragment>
+    )
+  }
+</Layout>
