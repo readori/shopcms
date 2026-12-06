@@ -19,7 +19,25 @@ function isCapabilityPayPath(pathname: string): boolean {
 }
 
 /**
- * Astro's origin guard, with one narrow compatibility exception.
+ * POST /api/reviews is the order page's review form. /order/<token> is served
+ * with `Referrer-Policy: no-referrer`, so real browsers send `Origin: null` (or
+ * omit it) on that form POST. The hidden `token` field is the capability: the
+ * route validates it itself and uses no cookie authority, so there is no
+ * ambient credential for a cross-site form to ride. A genuine cross-origin
+ * Origin (a real foreign site) is still refused.
+ *
+ * `path` is the locale-STRIPPED path; `/zh/api/reviews` never gets here (the
+ * middleware 404s every prefixed non-storefront path first).
+ */
+function isCapabilityReviewPost(request: Request, pathname: string): boolean {
+  if (request.method !== 'POST' || pathname !== '/api/reviews') return false;
+  const origin = request.headers.get('origin');
+  return origin === null || origin === 'null';
+}
+
+/**
+ * Astro's origin guard, with two narrow compatibility exceptions (pay capability URLs and the
+ * token-bearing review form).
  *
  * A new-style /pay/otk_… URL is itself a 128-bit bearer capability and does
  * not use cookie-authenticated authority. Its form may therefore work in
@@ -34,5 +52,6 @@ export function isForbiddenFormOrigin(request: Request, url: URL): boolean {
   if (!hasFormContentType(request.headers.get('content-type'))) return false;
   if (originMatches) return false;
 
+  if (isCapabilityReviewPost(request, url.pathname)) return false;
   return !(request.method === 'POST' && isCapabilityPayPath(url.pathname));
 }

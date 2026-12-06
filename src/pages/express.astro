@@ -7,6 +7,7 @@ import { getProductByPublicId } from '../features/products/db';
 import { listVariants, getExtrasByPublicIds } from '../features/products/variants';
 import { parsePublicId } from '../features/ids/publicId.ts';
 import { lineUnitPriceCents } from '../features/cart/key';
+import { clampQty } from '../features/storefront/qty';
 import { shippingFor } from '../features/shipping/effective';
 import { shipmentWeightFor } from '../features/shipping/lines';
 import { stripeDestination } from '../features/shipping/destination';
@@ -74,7 +75,10 @@ if (isBuyNow && productPublicId) {
   const extras = extraPublicIds.length
     ? await getExtrasByPublicIds(env.DB, product.id, extraPublicIds)
     : [];
-  if ((variant ? variant.stock : product.stock) <= 0) {
+  const stock = variant ? variant.stock : product.stock;
+  // Buy now honours the product page's quantity, held to stock and the per-line cap.
+  const qty = clampQty(fld('qty'), stock);
+  if (stock <= 0) {
     return Astro.redirect(`/products/${product.slug}?error=${encodeURIComponent(t(locale, 'product.soldOut')).replace(/%20/g, '+')}`, 303);
   }
   lines = [
@@ -85,11 +89,11 @@ if (isBuyNow && productPublicId) {
         (extras.length ? ` (${extras.map((e) => e.label).join(', ')})` : ''),
       imageKey: product.image_key,
       unitPriceCents: lineUnitPriceCents(product.price_cents, variant, extras),
-      qty: 1,
+      qty,
     },
   ];
-  weightLines = [{ product, variant, qty: 1 }];
-  carry = [{ name: 'product_id', value: productPublicId }];
+  weightLines = [{ product, variant, qty }];
+  carry = [{ name: 'product_id', value: productPublicId }, { name: 'qty', value: String(qty) }];
   if (variant?.public_id) carry.push({ name: 'variant_id', value: variant.public_id });
   for (const e of extras) {
     if (e.public_id) carry.push({ name: 'extra', value: e.public_id });

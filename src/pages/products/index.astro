@@ -5,6 +5,7 @@ import ProductList from '../../features/products/ProductList.astro';
 import { publicOrigin } from '../../features/http/origin';
 import { getLocale } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
+import { getConfig } from '../../config';
 import { hasStorefrontFilters, parseStorefrontFilters } from '../../features/storefront/filters';
 
 /**
@@ -29,7 +30,10 @@ const canonical = homeIsOverridden
 // carries no query string (Layout builds it from the path), so every filter and
 // sort combination points back at the unfiltered list.
 const filtered = hasStorefrontFilters(
-  parseStorefrontFilters(Astro.url.searchParams, { allowCategories: true }),
+  parseStorefrontFilters(Astro.url.searchParams, {
+    allowCategories: true,
+    currency: getConfig().currency,
+  }),
 );
 ---
 

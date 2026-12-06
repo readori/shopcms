@@ -85,6 +85,13 @@ export function buildProductCard(
     : saleDisplay(product.price_cents, product.compare_at_price, options.currency);
   const onSale = hasVariants ? (product.variant_sale_count ?? 0) > 0 : sale !== null;
   const rating = buildRating(product.rating_avg, product.rating_count);
+  // With variants the variant is the inventory unit: the card shows the cheapest
+  // active variant (as the detail page header does) and is in stock when any
+  // active variant is — the same rule the catalog filters apply in SQL.
+  const priceCents = hasVariants ? (product.variant_min_price ?? product.price_cents) : product.price_cents;
+  const inStock = hasVariants
+    ? (product.variant_in_stock_count ?? 0) > 0
+    : stockState(product.stock) !== 'out';
 
   return {
     id: requirePublicId(product.public_id, product.id, 'product'),
@@ -93,10 +100,10 @@ export function buildProductCard(
     image: buildStorefrontImage(product.image_key, product.name, options),
     // The store's currency, not the row's: a product row can carry a legacy
     // currency, and the catalog has always displayed one consistent currency.
-    formattedPrice: formatMoney(product.price_cents, options.currency),
+    formattedPrice: formatMoney(priceCents, options.currency),
     // Availability only — never the count. `stockState` is the authoritative
     // classification; re-deriving `stock > 0` here would fork that rule.
-    inStock: stockState(product.stock) !== 'out',
+    inStock,
     ...(sale ? { compareAtPrice: sale.compareAtPrice, savings: sale.savings } : {}),
     ...(onSale ? { onSale: true } : {}),
     ...(rating ? { rating } : {}),

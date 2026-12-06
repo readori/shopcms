@@ -41,6 +41,9 @@ export interface Product {
   rating_count?: number | null;
   variant_count?: number | null;
   variant_sale_count?: number | null;
+  /** Cheapest active variant price / active variants in stock (null/0 without variants). */
+  variant_min_price?: number | null;
+  variant_in_stock_count?: number | null;
 }
 
 /** Scalar fields parsed from the product form (image handled separately). */

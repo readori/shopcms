@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addedQty, clampQty, maxQtyFor, stepperState, CART_QTY_LIMIT } from './qty';
+import { addedQty, clampQty, maxQtyFor, stepperState, updatedQty, CART_QTY_LIMIT } from './qty';
 
 describe('maxQtyFor', () => {
   it('is the stock, capped by the line ceiling, at least 1', () => {
@@ -70,5 +70,23 @@ describe('addedQty', () => {
   });
   it('does not grow a line that is already at the cap', () => {
     expect(addedQty(CART_QTY_LIMIT, '1', 1000)).toBe(CART_QTY_LIMIT);
+  });
+});
+
+describe('updatedQty (cart update / step)', () => {
+  it('holds the target to stock and the per-line ceiling', () => {
+    expect(updatedQty('3', 10)).toBe(3);
+    expect(updatedQty('50', 4)).toBe(4);
+    expect(updatedQty('500', 1000)).toBe(CART_QTY_LIMIT);
+    expect(updatedQty(7, 7)).toBe(7);
+  });
+  it('a sold-out line is capped at 1 (the cart flags it), as the stepper does', () => {
+    expect(updatedQty('5', 0)).toBe(1);
+    expect(updatedQty('5', 0)).toBe(maxQtyFor(0));
+  });
+  it('anything that is not a positive whole number means remove', () => {
+    for (const bad of ['0', '-1', '2.5', 'abc', '', null, undefined, 'NaN']) {
+      expect(updatedQty(bad, 10)).toBeNull();
+    }
   });
 });

@@ -105,13 +105,22 @@ export async function cardExtrasByProductId(
       rating_count: number | null;
       variant_count: number;
       variant_sale_count: number;
+      variant_min_price: number | null;
+      variant_in_stock_count: number;
     }
   >
 > {
   const ids = [...new Set(productIds.filter(Number.isInteger))];
   const out = new Map<
     number,
-    { rating_avg: number | null; rating_count: number | null; variant_count: number; variant_sale_count: number }
+    {
+      rating_avg: number | null;
+      rating_count: number | null;
+      variant_count: number;
+      variant_sale_count: number;
+      variant_min_price: number | null;
+      variant_in_stock_count: number;
+    }
   >();
   if (ids.length === 0) return out;
   const ph = ids.map(() => '?').join(',');
@@ -122,7 +131,10 @@ export async function cardExtrasByProductId(
               (SELECT COUNT(*) FROM reviews r WHERE r.product_id = p.id AND r.status = 'approved') AS rating_count,
               (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id AND v.active = 1) AS variant_count,
               (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id AND v.active = 1
-                  AND v.compare_at_price > v.price_cents) AS variant_sale_count
+                  AND v.compare_at_price > v.price_cents) AS variant_sale_count,
+              (SELECT MIN(v.price_cents) FROM product_variants v WHERE v.product_id = p.id AND v.active = 1) AS variant_min_price,
+              (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id AND v.active = 1
+                  AND v.stock > 0) AS variant_in_stock_count
          FROM products p WHERE p.id IN (${ph})`,
     )
     .bind(...ids)
@@ -132,6 +144,8 @@ export async function cardExtrasByProductId(
       rating_count: number | null;
       variant_count: number;
       variant_sale_count: number;
+      variant_min_price: number | null;
+      variant_in_stock_count: number;
     }>();
   for (const r of results ?? []) out.set(r.id, r);
   return out;

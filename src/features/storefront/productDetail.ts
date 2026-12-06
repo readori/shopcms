@@ -14,6 +14,7 @@ import { t } from '../i18n/t';
 import {
   buildBreadcrumbList,
   buildProductJsonLd,
+  offerPricesCents,
   type JsonLd,
   type RatingInput,
 } from '../seo/jsonld';
@@ -221,7 +222,7 @@ export async function loadProductDetail(
       // The SAME currency the page displays (see the header formatter).
       currency: options.currency,
       priceCents: product.price_cents,
-      variantPricesCents: variantPrices,
+      variantPricesCents: offerPricesCents(variants),
       inStock: !soldOut,
       // Real, approved verified-purchase reviews only (ADR-002 §2); a product
       // with none gets no aggregateRating at all.

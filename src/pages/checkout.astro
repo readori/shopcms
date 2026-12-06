@@ -32,6 +32,7 @@ import { purgeStockProductCache } from '../features/cache/purge';
 import { getLocale } from '../features/i18n/locales';
 import { localizeHref } from '../features/i18n/href';
 import { t, tn } from '../features/i18n/t';
+import { clampQty } from '../features/storefront/qty';
 
 const locale = getLocale(Astro.locals);
 
@@ -73,6 +74,7 @@ const buyNowVariantId = parsePublicId(
   fld('variant_id') || Astro.url.searchParams.get('variant_id') || '',
   'variant',
 );
+const buyNowQtyRaw = fld('qty') || Astro.url.searchParams.get('qty') || '';
 const buyNowExtraIds = (isPost ? form!.getAll('extra') : Astro.url.searchParams.getAll('extra'))
   .map((e) => parsePublicId(e, 'extra'))
   .filter((x): x is string => x !== null);
@@ -99,10 +101,11 @@ if (productPublicId) {
     const extras = buyNowExtraIds.length
       ? await getExtrasByPublicIds(env.DB, product.id, buyNowExtraIds)
       : [];
+    const buyNowStock = variant ? variant.stock : product.stock;
     lines = [
       {
         product,
-        qty: 1,
+        qty: clampQty(buyNowQtyRaw, buyNowStock),
         name:
           product.name +
           (variant ? ` — ${variant.label}` : '') +
@@ -154,12 +157,14 @@ const destinationChoices = shipsAnywhere
 const shipment = shipmentWeightFor(lines);
 const carry = productPublicId ?? '';
 const carryVariantId = buyNowVariantId ?? '';
+const carryQty = productPublicId && lines[0] ? lines[0].qty : 1;
 const carryExtraIds = buyNowExtraIds;
 
 const editAddressHref = (() => {
   const params = new URLSearchParams({ method: rail });
   if (carry) params.set('product_id', carry);
   if (carryVariantId) params.set('variant_id', carryVariantId);
+  if (carryQty > 1) params.set('qty', String(carryQty));
   for (const id of carryExtraIds) params.append('extra', id);
   return `/checkout?${params}`;
 })();
@@ -406,6 +411,7 @@ const hasErrors = errors.length > 0;
           <input type="hidden" name="method" value={rail} />
           <input type="hidden" name="product_id" value={carry} />
           {carryVariantId && <input type="hidden" name="variant_id" value={carryVariantId} />}
+          {carryQty > 1 && <input type="hidden" name="qty" value={carryQty} />}
           {carryExtraIds.map((id) => (
             <input type="hidden" name="extra" value={id} />
           ))}
@@ -459,6 +465,7 @@ const hasErrors = errors.length > 0;
           <input type="hidden" name="method" value={rail} />
           <input type="hidden" name="product_id" value={carry} />
           {carryVariantId && <input type="hidden" name="variant_id" value={carryVariantId} />}
+          {carryQty > 1 && <input type="hidden" name="qty" value={carryQty} />}
           {carryExtraIds.map((id) => (
             <input type="hidden" name="extra" value={id} />
           ))}

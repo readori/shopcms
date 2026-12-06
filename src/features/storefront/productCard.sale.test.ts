@@ -69,3 +69,21 @@ describe('card rating', () => {
     });
   });
 });
+
+describe('card price and availability for variant products', () => {
+  it('shows the cheapest active variant, not the base price', () => {
+    const c = card(product({ price_cents: 5000, variant_count: 2, variant_min_price: 500, variant_in_stock_count: 2 }));
+    expect(c.formattedPrice).toBe('$5.00');
+  });
+
+  it('is in stock when any active variant is, whatever products.stock says', () => {
+    expect(card(product({ stock: 0, variant_count: 2, variant_in_stock_count: 1, variant_min_price: 900 })).inStock).toBe(true);
+    expect(card(product({ stock: 9, variant_count: 2, variant_in_stock_count: 0, variant_min_price: 900 })).inStock).toBe(false);
+  });
+
+  it('keeps the product columns when there are no active variants', () => {
+    const c = card(product({ stock: 0, price_cents: 2000, variant_count: 0, variant_min_price: null }));
+    expect(c.formattedPrice).toBe('$20.00');
+    expect(c.inStock).toBe(false);
+  });
+});

@@ -7,12 +7,14 @@
 // directly.
 //
 // Whitelisted query parameters (anything else is ignored, never echoed):
-//   min, max  whole numbers in MAJOR units (10 = $10.00), converted with the
-//             store currency's minor-unit scale — so 10 JPY stays 10, not 1000
+//   min, max  non-negative amounts in MAJOR units (10 or 9.99), with at most the
+//             store currency's decimals (none for JPY), converted with its
+//             minor-unit scale — so 10 JPY stays 10, not 1000. `min=0` is no
+//             filter (every price is >= 0); `max=0` is kept.
 //   stock     only the value "in"
 //   cat       category slug, repeatable (/products only)
 
-import { minorUnitsPerMajor, formatMoney } from '../../money';
+import { currencyDecimals, toMinorUnits, formatMoney } from '../../money';
 import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
 import { t } from '../i18n/t';
 import type { StorefrontFilterChip as FilterChip, StorefrontFiltersModel } from './models';
@@ -20,9 +22,9 @@ import type { StorefrontFilterChip as FilterChip, StorefrontFiltersModel } from 
 export type { StorefrontFiltersModel };
 
 export interface StorefrontFilters {
-  /** Whole major units, inclusive; null = no lower bound. */
+  /** Major units (may be fractional), inclusive; null = no lower bound. */
   min: number | null;
-  /** Whole major units, inclusive; null = no upper bound. */
+  /** Major units (may be fractional), inclusive; null = no upper bound. */
   max: number | null;
   inStock: boolean;
   /** Category slugs (descendants are included by the clause). */
@@ -37,26 +39,32 @@ export const MAX_PRICE_MAJOR = 9_999_999;
 export const MAX_CATEGORY_FILTERS = 8;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const WHOLE = /^\d{1,7}$/;
 
 export interface ParseOptions {
   /** `cat` is only meaningful on /products; the category page ignores it. */
   allowCategories: boolean;
+  /** Store currency: decides how many decimals a bound may carry. */
+  currency: string;
 }
 
-function wholeNumber(raw: string | null): number | null {
+/** `12`, `9.99`: digits with at most `decimals` fraction digits. No sign, no exponent. */
+function priceBound(raw: string | null, decimals: number): number | null {
   const text = (raw ?? '').trim();
-  if (!WHOLE.test(text)) return null;
+  const fraction = decimals > 0 ? `(?:\\.\\d{1,${decimals}})?` : '';
+  if (!new RegExp(`^\\d{1,7}${fraction}$`).test(text)) return null;
   const n = Number(text);
-  return n <= MAX_PRICE_MAJOR ? n : null;
+  return Number.isFinite(n) && n >= 0 && n <= MAX_PRICE_MAJOR ? n : null;
 }
 
 export function parseStorefrontFilters(
   params: URLSearchParams,
   options: ParseOptions,
 ): StorefrontFilters {
-  let min = wholeNumber(params.get('min'));
-  let max = wholeNumber(params.get('max'));
+  const decimals = currencyDecimals(options.currency);
+  let min = priceBound(params.get('min'), decimals);
+  let max = priceBound(params.get('max'), decimals);
+  // A zero floor excludes nothing: treat it as no filter (no chip, no noindex).
+  if (min === 0) min = null;
   // An inverted range would match nothing; read it as the range the shopper meant.
   if (min !== null && max !== null && min > max) [min, max] = [max, min];
 
@@ -85,27 +93,30 @@ export interface FilterClause {
 export const EMPTY_FILTER_CLAUSE: FilterClause = { sql: '', params: [] };
 
 /**
- * The clause for `FROM products p … WHERE p.active = 1<clause>`.
- *
- * Price and stock follow the card's own rules: the card shows `p.price_cents`
- * and calls a product in stock when `stockState(p.stock) !== 'out'`, so the
- * filter judges the same columns — a product never matches a filter its card
- * contradicts.
+ * A product's effective price and stock follow the card's own rules: with active
+ * variants the inventory unit is the variant (cheapest active variant price; in
+ * stock when any active variant is), otherwise the product's own columns. The
+ * product-level columns of a variant product are not what the card shows, so
+ * filtering on them would contradict the card.
  */
+const HAS_ACTIVE_VARIANT = `EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.active = 1)`;
+export const EFFECTIVE_PRICE_SQL = `COALESCE((SELECT MIN(v.price_cents) FROM product_variants v WHERE v.product_id = p.id AND v.active = 1), p.price_cents)`;
+export const IN_STOCK_SQL = `(EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.active = 1 AND v.stock > 0) OR (NOT ${HAS_ACTIVE_VARIANT} AND p.stock > 0))`;
+
+/** The clause for `FROM products p … WHERE p.active = 1<clause>`. */
 export function storefrontFilterClause(f: StorefrontFilters, currency: string): FilterClause {
   const parts: string[] = [];
   const params: Array<string | number> = [];
-  const unit = minorUnitsPerMajor(currency);
 
   if (f.min !== null) {
-    parts.push('p.price_cents >= ?');
-    params.push(f.min * unit);
+    parts.push(`${EFFECTIVE_PRICE_SQL} >= ?`);
+    params.push(toMinorUnits(f.min, currency));
   }
   if (f.max !== null) {
-    parts.push('p.price_cents <= ?');
-    params.push(f.max * unit);
+    parts.push(`${EFFECTIVE_PRICE_SQL} <= ?`);
+    params.push(toMinorUnits(f.max, currency));
   }
-  if (f.inStock) parts.push('p.stock > 0');
+  if (f.inStock) parts.push(IN_STOCK_SQL);
   if (f.categories.length > 0) {
     // N '?' placeholders, N capped at MAX_CATEGORY_FILTERS; descendants included,
     // exactly like /categories/<slug> lists them.
@@ -183,8 +194,7 @@ export function priceChipLabel(
   currency: string,
   locale: Locale,
 ): string {
-  const unit = minorUnitsPerMajor(currency);
-  const fmt = (major: number) => formatMoney(major * unit, currency);
+  const fmt = (major: number) => formatMoney(toMinorUnits(major, currency), currency);
   if (f.min !== null && f.max !== null) {
     return t(locale, 'filter.price.range', { min: fmt(f.min), max: fmt(f.max) });
   }

@@ -9,7 +9,11 @@ import { getSecret } from '../../features/secrets/store';
 import { TURNSTILE_FIELD, verifyConfiguredTurnstile } from '../../features/auth/turnstile';
 import { insertReview } from '../../features/reviews/db';
 import { parseReviewInput } from '../../features/reviews/validate';
-import type { ReviewOutcome } from '../../features/reviews/outcome';
+import {
+  parseReviewLocale,
+  reviewBackPath,
+  type ReviewOutcome,
+} from '../../features/reviews/outcome';
 import { getLocale } from '../../features/i18n/locales';
 
 export const prerender = false;
@@ -35,8 +39,9 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
   // else is a plain 404, not a redirect to an attacker-chosen path.
   const tokenOk = isAccessToken(token) || isLegacyPublicId(token);
   if (!tokenOk) return new Response('Not found', { status: 404 });
-  const back = (outcome: ReviewOutcome) =>
-    redirect(`/order/${token}?review=${outcome}#reviews`, 303);
+  // The order page sends no Referer, so the form carries its own locale.
+  const locale = parseReviewLocale(form.get('locale'), getLocale(locals));
+  const back = (outcome: ReviewOutcome) => redirect(reviewBackPath(locale, token, outcome), 303);
 
   let order: Awaited<ReturnType<typeof getOrderByPublicId>> = null;
   if (isAccessToken(token)) {
@@ -78,7 +83,7 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
     ...parsed.data,
     productId: product.id,
     orderPublicId: order.public_id,
-    locale: getLocale(locals),
+    locale,
   });
   // A pending review changes no public page, so there is nothing to purge yet.
   return back(created ? 'thanks' : 'duplicate');

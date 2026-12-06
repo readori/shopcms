@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  EFFECTIVE_PRICE_SQL,
   EMPTY_FILTER_CLAUSE,
+  IN_STOCK_SQL,
   MAX_CATEGORY_FILTERS,
   MAX_PRICE_MAJOR,
   NO_FILTERS,
@@ -13,8 +15,8 @@ import {
   type StorefrontFilters,
 } from './filters';
 
-const parse = (qs: string, allowCategories = true) =>
-  parseStorefrontFilters(new URLSearchParams(qs), { allowCategories });
+const parse = (qs: string, allowCategories = true, currency = 'usd') =>
+  parseStorefrontFilters(new URLSearchParams(qs), { allowCategories, currency });
 
 describe('parseStorefrontFilters', () => {
   it('reads min, max, stock and repeated cat', () => {
@@ -31,12 +33,31 @@ describe('parseStorefrontFilters', () => {
     expect(hasStorefrontFilters(parse('sort=price&page=3'))).toBe(false);
   });
 
-  it('accepts only whole numbers for min and max', () => {
-    for (const bad of ['', 'abc', '1.5', '-3', '1e3', '12345678', ' ', '0x10', '1,000'])
-      expect(parse(`min=${encodeURIComponent(bad)}`).min).toBeNull();
-    expect(parse('min=0').min).toBe(0);
+  it('accepts non-negative amounts within the currency decimals', () => {
+    for (const bad of ['', 'abc', '-3', '-0.5', '1e3', '12345678', ' ', '0x10', '1,000', '1.234', '.5', '5.', 'NaN', 'Infinity'])
+      expect(parse(`max=${encodeURIComponent(bad)}`).max).toBeNull();
+    expect(parse('max=9.99').max).toBe(9.99);
+    expect(parse('max=10.5').max).toBe(10.5);
+    expect(parse('max=0').max).toBe(0);
+    expect(parse('min=0.01').min).toBe(0.01);
     expect(parse(`max=${MAX_PRICE_MAJOR}`).max).toBe(MAX_PRICE_MAJOR);
     expect(parse(`max=${MAX_PRICE_MAJOR + 1}`).max).toBeNull();
+  });
+
+  it('respects zero- and three-decimal currencies', () => {
+    expect(parse('max=9.99', true, 'jpy').max).toBeNull();
+    expect(parse('max=999', true, 'jpy').max).toBe(999);
+    expect(parse('max=9.999', true, 'bhd').max).toBe(9.999);
+    expect(parse('max=9.9999', true, 'bhd').max).toBeNull();
+  });
+
+  it('treats min=0 as no filter: no chip, no noindex', () => {
+    for (const z of ['0', '0.00', '000']) {
+      const f = parse(`min=${z}`);
+      expect(f.min).toBeNull();
+      expect(hasStorefrontFilters(f)).toBe(false);
+    }
+    expect(parse('min=0&max=20')).toMatchObject({ min: null, max: 20 });
   });
 
   it('swaps an inverted range instead of matching nothing', () => {
@@ -90,7 +111,8 @@ describe('storefrontFilterClause', () => {
   it('starts with AND so it appends to WHERE p.active = 1', () => {
     const { sql } = storefrontFilterClause({ ...NO_FILTERS, inStock: true }, 'usd');
     expect(sql.startsWith(' AND ')).toBe(true);
-    expect(sql).toBe(' AND p.stock > 0');
+    expect(sql).toBe(` AND ${IN_STOCK_SQL}`);
+    expect(sql).toContain('product_variants');
   });
 
   it('converts major units with the currency scale', () => {
@@ -100,10 +122,17 @@ describe('storefrontFilterClause', () => {
     expect(storefrontFilterClause(f, 'bhd').params).toEqual([10_000, 50_000]);
   });
 
-  it('keeps min=0 as a real bound', () => {
-    const { sql, params } = storefrontFilterClause({ ...NO_FILTERS, min: 0 }, 'usd');
-    expect(sql).toBe(' AND p.price_cents >= ?');
-    expect(params).toEqual([0]);
+  it('converts decimal bounds to minor units without float drift', () => {
+    const f = { ...NO_FILTERS, min: 0.1, max: 9.99 };
+    expect(storefrontFilterClause(f, 'usd').params).toEqual([10, 999]);
+    expect(storefrontFilterClause({ ...NO_FILTERS, max: 1.005 }, 'bhd').params).toEqual([1005]);
+  });
+
+  it('compares the effective (variant-aware) price', () => {
+    const { sql } = storefrontFilterClause({ ...NO_FILTERS, min: 5 }, 'usd');
+    expect(sql).toBe(` AND ${EFFECTIVE_PRICE_SQL} >= ?`);
+    expect(sql).toContain('MIN(v.price_cents)');
+    expect(sql).toContain('COALESCE');
   });
 
   it('builds one placeholder per category, descendants included', () => {
@@ -121,10 +150,8 @@ describe('storefrontFilterClause', () => {
       { min: 1, max: 2, inStock: true, categories: ['x'] },
       'usd',
     );
-    const order = [...sql.matchAll(/p\.price_cents >= \?|p\.price_cents <= \?|slug IN \(\?\)/g)].map(
-      (m) => m[0],
-    );
-    expect(order).toEqual(['p.price_cents >= ?', 'p.price_cents <= ?', 'slug IN (?)']);
+    const order = [...sql.matchAll(/>= \?|<= \?|slug IN \(\?\)/g)].map((m) => m[0]);
+    expect(order).toEqual(['>= ?', '<= ?', 'slug IN (?)']);
     expect(params).toEqual([100, 200, 'x']);
   });
 });
@@ -144,8 +171,9 @@ describe('listHref', () => {
     );
   });
 
-  it('preserves zero bounds and escapes values', () => {
-    expect(listHref('/c', {}, { ...NO_FILTERS, min: 0 })).toBe('/c?min=0');
+  it('preserves a zero upper bound and decimal bounds', () => {
+    expect(listHref('/c', {}, { ...NO_FILTERS, max: 0 })).toBe('/c?max=0');
+    expect(listHref('/c', {}, { ...NO_FILTERS, max: 9.99 })).toBe('/c?max=9.99');
   });
 });
 

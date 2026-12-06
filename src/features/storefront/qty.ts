@@ -64,3 +64,14 @@ export function addedQty(existing: number, requested: unknown, stock: number): n
   const max = maxQtyFor(stock);
   return Math.min(max, Math.max(0, existing) + clampQty(requested, max));
 }
+
+/**
+ * Target quantity for a cart `update`/`step`: a positive whole number held to
+ * min(stock, per-line ceiling) — the same cap the "max N" hint shows. Anything
+ * else (0, negative, fractional, NaN) is null, meaning "remove the line".
+ */
+export function updatedQty(raw: unknown, stock: number): number | null {
+  const n = Number(raw);
+  if (raw === null || raw === undefined || raw === '' || !Number.isInteger(n) || n < 1) return null;
+  return Math.min(n, maxQtyFor(stock));
+}

@@ -21,7 +21,7 @@ import { CART_QTY_LIMIT } from '../qty';
  * ONE form holds the selectors so both buttons share the chosen variant and
  * add-ons; Buy now overrides method and action so /express is a safe history
  * entry (Back never asks to resubmit). Without options there is nothing to
- * share, so each button is its own minimal form.
+ * share beyond the quantity, so one small form holds the qty and both buttons.
  */
 interface Props {
   model: ProductPurchaseModel;
@@ -111,7 +111,7 @@ const showAny = model.showAddToCart || model.showBuyNow;
         )}
 
 
-        {model.showAddToCart && !model.soldOut && (
+        {(model.showAddToCart || model.showBuyNow) && !model.soldOut && (
           <div class="purchase-qty mb-6" data-purchase-qty>
             <label for="purchase-qty" class="mb-2 block text-xs uppercase tracking-widest text-muted">
               {t(locale, 'product.quantity')}
@@ -165,9 +165,15 @@ const showAny = model.showAddToCart || model.showBuyNow;
             {t(locale, 'product.soldOut')}
           </span>
         )}
-        {!model.soldOut && model.showAddToCart && (
-          <form method="POST" action={model.cartAction}>
-            <input type="hidden" name="_action" value="add" />
+        {/* One form for both buttons so Buy now submits the same qty as Add to cart
+            (it overrides method + action, like the options form above). With the
+            cart switched off, Buy now is its own GET form carrying the qty field. */}
+        {!model.soldOut && (model.showAddToCart || model.showBuyNow) && (
+          <form
+            method={model.showAddToCart ? 'POST' : 'GET'}
+            action={model.showAddToCart ? model.cartAction : model.expressAction}
+          >
+            {model.showAddToCart && <input type="hidden" name="_action" value="add" />}
             <input type="hidden" name="product_id" value={model.productId} />
             <div class="purchase-qty mb-4" data-purchase-qty>
               <label for="purchase-qty" class="mb-2 block text-xs uppercase tracking-widest text-muted">
@@ -185,23 +191,27 @@ const showAny = model.showAddToCart || model.showBuyNow;
                 class="w-24 rounded-md border border-line px-3 py-2 text-center tabular-nums"
               />
             </div>
-            <button
-              type="submit"
-              class="rounded-md border border-line px-8 py-3 text-sm font-medium uppercase tracking-wider text-muted transition hover:border-brand hover:text-brand"
-            >
-              {t(locale, 'product.addToCart')}
-            </button>
-          </form>
-        )}
-        {!model.soldOut && model.showBuyNow && (
-          <form method="GET" action={model.expressAction}>
-            <input type="hidden" name="product_id" value={model.productId} />
-            <button
-              type="submit"
-              class="rounded-md bg-brand px-8 py-3 text-sm font-medium uppercase tracking-wider text-on-brand transition hover:bg-brand-hover"
-            >
-              {t(locale, 'product.buyNow')}
-            </button>
+            <div class="flex gap-3">
+              {model.showAddToCart && (
+                <button
+                  type="submit"
+                  class="rounded-md border border-line px-8 py-3 text-sm font-medium uppercase tracking-wider text-muted transition hover:border-brand hover:text-brand"
+                >
+                  {t(locale, 'product.addToCart')}
+                </button>
+              )}
+              {model.showBuyNow && (
+                <button
+                  type="submit"
+                  formaction={model.expressAction}
+                  formmethod="GET"
+                  data-fullpage
+                  class="rounded-md bg-brand px-8 py-3 text-sm font-medium uppercase tracking-wider text-on-brand transition hover:bg-brand-hover"
+                >
+                  {t(locale, 'product.buyNow')}
+                </button>
+              )}
+            </div>
           </form>
         )}
       </div>

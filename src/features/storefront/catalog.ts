@@ -163,7 +163,10 @@ export async function loadCatalogPage(
   const locale = options.locale ?? DEFAULT_LOCALE;
 
   const filters = options.enableFilters
-    ? parseStorefrontFilters(options.searchParams, { allowCategories: true })
+    ? parseStorefrontFilters(options.searchParams, {
+        allowCategories: true,
+        currency: options.currency,
+      })
     : NO_FILTERS;
   const clause = options.enableFilters
     ? storefrontFilterClause(filters, options.currency)

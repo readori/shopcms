@@ -71,6 +71,17 @@ export interface ProductJsonLdInput {
 
 const MAX_REVIEWS = 10;
 
+/**
+ * Prices behind the AggregateOffer: the in-stock active variants only, so
+ * lowPrice/highPrice describe what can actually be bought now. When nothing is
+ * in stock the offer is OutOfStock anyway, and the range falls back to every
+ * active variant instead of vanishing.
+ */
+export function offerPricesCents(variants: Array<{ price_cents: number; stock: number }>): number[] {
+  const inStock = variants.filter((v) => v.stock > 0);
+  return (inStock.length > 0 ? inStock : variants).map((v) => v.price_cents);
+}
+
 function money(cents: number, currency: string): string {
   return toMajorUnits(cents, currency).toFixed(currencyDecimals(currency));
 }

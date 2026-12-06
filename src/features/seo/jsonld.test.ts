@@ -4,6 +4,7 @@ import {
   buildItemList,
   buildOrganizationJsonLd,
   buildProductJsonLd,
+  offerPricesCents,
   buildWebSiteJsonLd,
   serializeJsonLd,
   type ProductJsonLdInput,
@@ -141,5 +142,27 @@ describe('site JSON-LD', () => {
     expect(en.potentialAction.target).toBe('https://shop.example/search?q={search_term_string}');
     expect(zh.potentialAction.target).toBe('https://shop.example/zh/search?q={search_term_string}');
     expect(zh.url).toBe('https://shop.example/zh');
+  });
+});
+
+describe('offerPricesCents', () => {
+  const v = (price_cents: number, stock: number) => ({ price_cents, stock });
+  it('uses only in-stock variants', () => {
+    expect(offerPricesCents([v(500, 0), v(900, 3), v(1200, 1)])).toEqual([900, 1200]);
+  });
+  it('falls back to all active variants when none is in stock', () => {
+    expect(offerPricesCents([v(500, 0), v(900, 0)])).toEqual([500, 900]);
+  });
+  it('is empty for a simple product', () => {
+    expect(offerPricesCents([])).toEqual([]);
+  });
+  it('drives lowPrice/highPrice', () => {
+    const ld = buildProductJsonLd({
+      ...base,
+      variantPricesCents: offerPricesCents([v(500, 0), v(900, 3), v(1200, 1)]),
+    }) as any;
+    expect(ld.offers.lowPrice).toBe('9.00');
+    expect(ld.offers.highPrice).toBe('12.00');
+    expect(ld.offers.offerCount).toBe(2);
   });
 });

@@ -52,7 +52,10 @@ const { sort, dir } = parseStoreSortQuery(
 const order = orderByClause(sort, dir);
 
 // `cat` is not a filter here (the page IS a category); price and stock are.
-const filters = parseStorefrontFilters(Astro.url.searchParams, { allowCategories: false });
+const filters = parseStorefrontFilters(Astro.url.searchParams, {
+  allowCategories: false,
+  currency: getConfig().currency,
+});
 const filtered = hasStorefrontFilters(filters);
 const clause = storefrontFilterClause(filters, getConfig().currency);
 

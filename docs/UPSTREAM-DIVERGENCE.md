@@ -75,3 +75,11 @@
 | `src/features/storefront/productDetail.ts`、`src/features/storefront/models.ts` | JSON-LD 改由 `buildProductJsonLd` 生成（本地化 url/inLanguage、brand、sku、全部图片、AggregateOffer、可选 rating），`ProductSeoModel.jsonLd` 由字符串改为对象数组（含 BreadcrumbList）；选项加 `storeName`、`rating?` | ADR-002 §6；评分输入仅留口，不接线 |
 | `src/pages/products/[slug].astro`、`categories/[slug].astro`、`pages/[slug].astro`、`index.astro` | 经 Layout `head` 插槽输出 JSON-LD：面包屑、品类 ItemList、首页 Organization + WebSite(SearchAction) | 同上 |
 | `src/pages/sitemap.xml.ts`、`src/pages/sitemap.xml.test.ts`、`src/features/pages/db.ts` | `sitemapLocs` 改为 `sitemapEntries`（无前缀路径 + 可选 lastmod）；每个 URL 输出 en/zh-Hans 两条并带 xhtml 备选与 x-default；`listPublishedPageDates` 供页面 `updated_at`（商品/品类无该列，省略 lastmod） | 同上 |
+| `src/features/auth/formOrigin.ts`、`formOrigin.test.ts` | `POST /api/reviews` 在 `Origin` 缺失或为 `null` 时放行（真实 Origin 不同仍 403） | 订单页 `Referrer-Policy: no-referrer`，浏览器提交表单发 `Origin: null`；隐藏字段 token 即凭证，路由不使用 cookie 权限 |
+| `src/pages/api/reviews.ts`、`src/features/reviews/outcome.ts`、`ReviewForm.astro` | 表单带隐藏 `locale`（白名单，未知值为 en，缺省回退中间件语言）；重定向与存储的 locale 均取它，跳回 `/zh/order/<token>?review=…` | 无 Referer，原先按 Referer 判断语言失效 |
+| `src/features/storefront/controls/ProductPurchaseForm.astro`、`src/pages/express.astro`、`src/pages/checkout.astro`、`src/pages/api/checkout.ts` | 立即购买带 `qty`（无规格时加购与立即购买合并为一个表单）；express、checkout 页与 `/api/checkout` 的 buy-now 用 `clampQty` 按库存与上限钳制，并一路携带到支付 | 立即购买原先写死数量 1 |
+| `src/pages/api/cart.ts`、`src/features/storefront/qty.ts` | update/step 经 `updatedQty` 钳制到该行库存与上限；已不存在的行被移除 | 与「最多 N 件」提示一致，防止超卖数量 |
+| `src/features/storefront/filters.ts`、`catalog.ts`、`src/pages/products/index.astro`、`categories/[slug].astro` | 价格/库存筛选按「有效价格/有效库存」（有效规格的最低价、任一规格有货，否则取商品自身列）；`min`/`max` 接受小数（受币种小数位限制）；`min=0` 视为无筛选；解析需传 `currency` | 变体商品的 `products.price_cents/stock` 不是卡片所示的值 |
+| `src/features/reviews/sql.ts`、`db.ts`、`src/features/products/db.ts`、`src/features/storefront/productCard.ts` | 卡片额外列加 `variant_min_price`、`variant_in_stock_count`；有规格时卡片显示最低规格价、有货按规格判断 | 与详情页表头及筛选同一规则 |
+| `src/features/seo/jsonld.ts`、`src/features/storefront/productDetail.ts` | AggregateOffer 的 low/high 价取有货规格，全部无货时回退全部有效规格（`offerPricesCents`） | 价格区间应反映当前可买的规格 |
+| `src/features/i18n/messages/en.ts`、`zh.ts` | 新增键 `filter.close`（「关闭筛选」），供 qiwu 主题的筛选底部表单关闭按钮使用 | 主题模板只能通过 `t()` 取文案，现有键里没有「关闭筛选」 |

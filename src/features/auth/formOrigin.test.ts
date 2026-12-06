@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isForbiddenFormOrigin } from './formOrigin';
+import { resolveLocaleRequest, strippedUrl } from '../i18n/request';
 
 const URL = new globalThis.URL('https://shop.example/pay/otk_xK3mQ9vRt2LwZa8pYc4dNQ');
 
@@ -46,5 +47,50 @@ describe('isForbiddenFormOrigin', () => {
       .toBe(false);
     expect(isForbiddenFormOrigin(request('POST', URL.origin, ''), URL)).toBe(false);
     expect(isForbiddenFormOrigin(request('POST', undefined, ''), URL)).toBe(true);
+  });
+
+  describe('review form (/api/reviews)', () => {
+    const reviews = new globalThis.URL('https://shop.example/api/reviews');
+
+    it('allows Origin: null and originless form POSTs (no-referrer order page)', () => {
+      expect(isForbiddenFormOrigin(request('POST', 'null'), reviews)).toBe(false);
+      expect(isForbiddenFormOrigin(request('POST'), reviews)).toBe(false);
+      expect(isForbiddenFormOrigin(request('POST', 'null', 'multipart/form-data'), reviews)).toBe(
+        false,
+      );
+    });
+
+    it('still allows same-origin and refuses a real foreign origin', () => {
+      expect(isForbiddenFormOrigin(request('POST', reviews.origin), reviews)).toBe(false);
+      expect(isForbiddenFormOrigin(request('POST', 'https://evil.example'), reviews)).toBe(true);
+    });
+
+    it('keeps Origin: null forbidden on every other route', () => {
+      for (const path of ['/api/cart', '/api/checkout', '/api/admin/reviews/x', '/api/reviews/x']) {
+        const u = new globalThis.URL(`https://shop.example${path}`);
+        expect(isForbiddenFormOrigin(request('POST', 'null'), u)).toBe(true);
+        expect(isForbiddenFormOrigin(request('POST', 'https://evil.example'), u)).toBe(true);
+      }
+    });
+
+    it('does not extend to other methods, and GET is unaffected', () => {
+      expect(isForbiddenFormOrigin(request('PUT', 'null'), reviews)).toBe(true);
+      expect(isForbiddenFormOrigin(request('DELETE', 'null'), reviews)).toBe(true);
+      expect(isForbiddenFormOrigin(request('GET', 'null'), reviews)).toBe(false);
+    });
+
+    it('judges the stripped path: /zh/api/reviews is a 404 upstream, never exempt itself', () => {
+      const raw = new globalThis.URL('https://shop.example/zh/api/reviews');
+      expect(resolveLocaleRequest(raw.pathname).kind).toBe('not-found');
+      // Were it ever judged raw, the exemption must not apply.
+      expect(isForbiddenFormOrigin(request('POST', 'null'), raw)).toBe(true);
+      // What the middleware actually passes for the real route:
+      expect(
+        isForbiddenFormOrigin(
+          request('POST', 'null'),
+          strippedUrl(reviews, resolveLocaleRequest(reviews.pathname).path),
+        ),
+      ).toBe(false);
+    });
   });
 });

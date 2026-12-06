@@ -16,7 +16,10 @@ export const RATING_AGGREGATE_JOIN = `LEFT JOIN (
 /**
  * Columns a product CARD needs beyond `p.*`: the aggregate above, plus how many
  * active variants the product has and how many of them are on sale (a variant
- * price is a range, so the card shows a badge rather than a struck-through price).
+ * price is a range, so the card shows a badge rather than a struck-through price),
+ * the cheapest active variant price and how many active variants are in stock
+ * (for a variant product the card's price and availability come from those, the
+ * same rule the filters use).
  */
 export const CARD_EXTRA_COLUMNS = `rv.rating_avg AS rating_avg,
        rv.rating_count AS rating_count,
@@ -24,4 +27,8 @@ export const CARD_EXTRA_COLUMNS = `rv.rating_avg AS rating_avg,
          WHERE v.product_id = p.id AND v.active = 1) AS variant_count,
        (SELECT COUNT(*) FROM product_variants v
          WHERE v.product_id = p.id AND v.active = 1
-           AND v.compare_at_price > v.price_cents) AS variant_sale_count`;
+           AND v.compare_at_price > v.price_cents) AS variant_sale_count,
+       (SELECT MIN(v.price_cents) FROM product_variants v
+         WHERE v.product_id = p.id AND v.active = 1) AS variant_min_price,
+       (SELECT COUNT(*) FROM product_variants v
+         WHERE v.product_id = p.id AND v.active = 1 AND v.stock > 0) AS variant_in_stock_count`;

@@ -41,6 +41,7 @@ import { purgeStockProductCache } from '../../features/cache/purge';
 import { lifecycleActive } from '../../features/digitalDelivery/rollout.ts';
 import { mintLightningOrder } from '../../features/payments/lightning-provider';
 import { getLightningBackend } from '../../features/payments/lightning';
+import { clampQty } from '../../features/storefront/qty';
 
 export const prerender = false;
 
@@ -160,10 +161,12 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
     const extras = extraPublicIds.length
       ? await getExtrasByPublicIds(env.DB, product.id, extraPublicIds)
       : [];
+    const buyNowStock = variant ? variant.stock : product.stock;
     lines = [
       {
         product,
-        qty: 1,
+        // Same clamp as /express: the product page's quantity, held to stock.
+        qty: clampQty(form.get('qty'), buyNowStock),
         name:
           product.name +
           (variant ? ` — ${variant.label}` : '') +
@@ -250,6 +253,8 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       params.set('product_id', productPublicId);
       const vid = parsePublicId(form.get('variant_id'), 'variant');
       if (vid) params.set('variant_id', vid);
+      const buyNowQty = lines[0]?.qty ?? 1;
+      if (buyNowQty > 1) params.set('qty', String(buyNowQty));
       for (const ex of form.getAll('extra')) {
         const xid = parsePublicId(ex, 'extra');
         if (xid) params.append('extra', xid);

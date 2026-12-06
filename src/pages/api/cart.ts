@@ -1,8 +1,8 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { readCart, writeCart, CART_QTY_MAX } from '../../features/cart/cart';
+import { readCart, writeCart, resolveCart, CART_QTY_MAX } from '../../features/cart/cart';
 import { cartKey, parseCartKey } from '../../features/cart/key';
-import { addedQty } from '../../features/storefront/qty';
+import { addedQty, updatedQty } from '../../features/storefront/qty';
 import { getProductByPublicId } from '../../features/products/db';
 import { listVariants, getExtrasByPublicIds } from '../../features/products/variants';
 import { parsePublicId } from '../../features/ids/publicId.ts';
@@ -36,8 +36,15 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
         // The −/+ buttons submit the target quantity as `step`; manual entry and
         // plain Update submit `qty`. (Both exist because a button named `qty`
         // would collide with the number field — see CartQtyStepper.)
-        const qty = Number(form.get('step') ?? form.get('qty'));
-        if (Number.isInteger(qty) && qty > 0) cart[key] = Math.min(qty, CART_QTY_MAX);
+        // The target is held to the line's real stock (variant's when it has one)
+        // and the per-line ceiling — the "max N" the stepper shows — so a crafted
+        // or stale post can't push a line past what can be bought. A line that no
+        // longer resolves (product removed/inactive) is dropped.
+        const { lines } = await resolveCart(env.DB, { [key]: 1 });
+        const qty = lines[0]
+          ? updatedQty(form.get('step') ?? form.get('qty'), lines[0].availableStock)
+          : null;
+        if (qty !== null) cart[key] = Math.min(qty, CART_QTY_MAX);
         else delete cart[key];
       }
     }
