@@ -6,6 +6,8 @@ export interface ParsedCategoryForm {
   slugInput: string;
   /** cat_ public ID from the parent selector; resolved to a row id at the boundary. */
   parentPublicId: string | null;
+  /** Optional Chinese name; blank → NULL. */
+  name_zh: string | null;
 }
 
 export function parseCategoryForm(
@@ -24,5 +26,7 @@ export function parseCategoryForm(
     if (!parentPublicId) return { error: 'Invalid parent category.' };
   }
 
-  return { data: { name, slugInput, parentPublicId } };
+  const name_zh = String(form.get('name_zh') ?? '').trim() || null;
+
+  return { data: { name, slugInput, parentPublicId, name_zh } };
 }

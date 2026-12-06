@@ -1,5 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { withPublicId } from '../ids/publicId.ts';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales.ts';
+import { localizePage } from '../i18n/content.ts';
 
 export interface Page {
   id: number;
@@ -10,6 +12,9 @@ export interface Page {
   /** Layout preset key; see features/pages/layouts.ts. */
   layout: string;
   public_id: string | null;
+  /** Optional Chinese title/body (migration 0040); blank/NULL = use English. */
+  title_zh?: string | null;
+  body_zh?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -44,11 +49,13 @@ export async function getPageByPublicId(db: D1Database, publicId: string): Promi
 export async function getPublishedPageBySlug(
   db: D1Database,
   slug: string,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Page | null> {
-  return db
+  const row = await db
     .prepare('SELECT * FROM pages WHERE slug = ? AND published = 1')
     .bind(slug)
     .first<Page>();
+  return row ? localizePage(row, locale) : null;
 }
 
 /** Admin listing: drafts included, newest activity first. */
@@ -112,6 +119,8 @@ export async function updatePage(
     body_markdown: string;
     published: number;
     layout: string;
+    title_zh?: string | null;
+    body_zh?: string | null;
   },
 ): Promise<void> {
   // updated_at is application-maintained — the column default only covers
@@ -120,6 +129,7 @@ export async function updatePage(
     .prepare(
       `UPDATE pages
           SET title = ?, slug = ?, body_markdown = ?, published = ?, layout = ?,
+              title_zh = ?, body_zh = ?,
               updated_at = datetime('now')
         WHERE id = ?`,
     )
@@ -129,6 +139,8 @@ export async function updatePage(
       fields.body_markdown,
       fields.published,
       fields.layout,
+      fields.title_zh ?? null,
+      fields.body_zh ?? null,
       id,
     )
     .run();

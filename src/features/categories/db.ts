@@ -1,6 +1,12 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { Product } from '../products/db';
 import { withPublicId } from '../ids/publicId.ts';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales.ts';
+import {
+  localizeCategory,
+  localizeCategories,
+  localizeProducts,
+} from '../i18n/content.ts';
 
 export interface Category {
   id: number;
@@ -8,6 +14,8 @@ export interface Category {
   slug: string;
   parent_id: number | null;
   public_id: string | null;
+  /** Optional Chinese name (migration 0040); blank/NULL = use English. */
+  name_zh?: string | null;
   created_at: string;
 }
 
@@ -29,21 +37,34 @@ export interface CategoryFields {
   name: string;
   slug: string;
   parent_id: number | null;
+  /** Chinese name; NULL clears it. */
+  name_zh?: string | null;
 }
 
-export async function listCategories(db: D1Database): Promise<Category[]> {
+export async function listCategories(
+  db: D1Database,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<Category[]> {
   const { results } = await db
     .prepare('SELECT * FROM categories ORDER BY name')
     .all<Category>();
-  return results ?? [];
+  return localizeCategories(results ?? [], locale);
 }
 
 export async function getCategory(db: D1Database, id: number): Promise<Category | null> {
   return db.prepare('SELECT * FROM categories WHERE id = ?').bind(id).first<Category>();
 }
 
-export async function getCategoryBySlug(db: D1Database, slug: string): Promise<Category | null> {
-  return db.prepare('SELECT * FROM categories WHERE slug = ?').bind(slug).first<Category>();
+export async function getCategoryBySlug(
+  db: D1Database,
+  slug: string,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<Category | null> {
+  const row = await db
+    .prepare('SELECT * FROM categories WHERE slug = ?')
+    .bind(slug)
+    .first<Category>();
+  return row ? localizeCategory(row, locale) : null;
 }
 
 /** Category by its prefixed public ID (boundary resolution; null if missing). */
@@ -71,8 +92,10 @@ export async function getCategoriesByPublicIds(
 export async function createCategory(db: D1Database, c: CategoryFields): Promise<number> {
   return withPublicId('category', async (publicId) => {
     const row = await db
-      .prepare('INSERT INTO categories (name, slug, parent_id, public_id) VALUES (?, ?, ?, ?) RETURNING id')
-      .bind(c.name, c.slug, c.parent_id, publicId)
+      .prepare(
+        'INSERT INTO categories (name, slug, parent_id, public_id, name_zh) VALUES (?, ?, ?, ?, ?) RETURNING id',
+      )
+      .bind(c.name, c.slug, c.parent_id, publicId, c.name_zh ?? null)
       .first<{ id: number }>();
     return row!.id;
   });
@@ -80,8 +103,8 @@ export async function createCategory(db: D1Database, c: CategoryFields): Promise
 
 export async function updateCategory(db: D1Database, id: number, c: CategoryFields): Promise<void> {
   await db
-    .prepare('UPDATE categories SET name = ?, slug = ?, parent_id = ? WHERE id = ?')
-    .bind(c.name, c.slug, c.parent_id, id)
+    .prepare('UPDATE categories SET name = ?, slug = ?, parent_id = ?, name_zh = ? WHERE id = ?')
+    .bind(c.name, c.slug, c.parent_id, c.name_zh ?? null, id)
     .run();
 }
 
@@ -117,20 +140,24 @@ export async function descendantIds(db: D1Database, id: number): Promise<number[
 }
 
 /** Ancestor chain from root down to the category itself (for breadcrumbs). */
-export async function ancestors(db: D1Database, id: number): Promise<Category[]> {
+export async function ancestors(
+  db: D1Database,
+  id: number,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<Category[]> {
   const { results } = await db
     .prepare(
-      `WITH RECURSIVE up(id, name, slug, parent_id, created_at, depth) AS (
-         SELECT id, name, slug, parent_id, created_at, 0 FROM categories WHERE id = ?1
+      `WITH RECURSIVE up(id, name, name_zh, slug, parent_id, created_at, depth) AS (
+         SELECT id, name, name_zh, slug, parent_id, created_at, 0 FROM categories WHERE id = ?1
          UNION ALL
-         SELECT c.id, c.name, c.slug, c.parent_id, c.created_at, up.depth + 1
+         SELECT c.id, c.name, c.name_zh, c.slug, c.parent_id, c.created_at, up.depth + 1
          FROM categories c JOIN up ON c.id = up.parent_id
        )
-       SELECT id, name, slug, parent_id, created_at FROM up ORDER BY depth DESC`,
+       SELECT id, name, name_zh, slug, parent_id, created_at FROM up ORDER BY depth DESC`,
     )
     .bind(id)
     .all<Category>();
-  return results ?? [];
+  return localizeCategories(results ?? [], locale);
 }
 
 /** Direct product count per category id (products tagged with that category). */
@@ -144,7 +171,11 @@ export async function productCounts(db: D1Database): Promise<Map<number, number>
 }
 
 /** Categories assigned to a product. */
-export async function categoriesForProduct(db: D1Database, productId: number): Promise<Category[]> {
+export async function categoriesForProduct(
+  db: D1Database,
+  productId: number,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<Category[]> {
   const { results } = await db
     .prepare(
       `SELECT c.* FROM categories c
@@ -153,13 +184,14 @@ export async function categoriesForProduct(db: D1Database, productId: number): P
     )
     .bind(productId)
     .all<Category>();
-  return results ?? [];
+  return localizeCategories(results ?? [], locale);
 }
 
 /** Categories for many products in one D1 query, keyed by product id. */
 export async function categoriesForProducts(
   db: D1Database,
   productIds: number[],
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Map<number, Category[]>> {
   const ids = [...new Set(productIds.filter(Number.isInteger))];
   const byProduct = new Map<number, Category[]>(ids.map((id) => [id, []]));
@@ -169,7 +201,7 @@ export async function categoriesForProducts(
   const { results } = await db
     .prepare(
       `SELECT pc.product_id,
-              c.id, c.name, c.slug, c.parent_id, c.created_at
+              c.id, c.name, c.name_zh, c.slug, c.parent_id, c.created_at
          FROM product_categories pc
          JOIN categories c ON c.id = pc.category_id
         WHERE pc.product_id IN (${placeholders})
@@ -179,7 +211,7 @@ export async function categoriesForProducts(
     .all<Category & { product_id: number }>();
 
   for (const { product_id, ...category } of results ?? []) {
-    byProduct.get(product_id)?.push(category);
+    byProduct.get(product_id)?.push(localizeCategory(category, locale));
   }
   return byProduct;
 }
@@ -189,6 +221,7 @@ export async function relatedProducts(
   db: D1Database,
   productId: number,
   limit = 4,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Product[]> {
   const { results } = await db
     .prepare(
@@ -203,7 +236,7 @@ export async function relatedProducts(
     )
     .bind(productId, limit)
     .all<Product>();
-  return results ?? [];
+  return localizeProducts(results ?? [], locale);
 }
 
 /**
@@ -215,6 +248,7 @@ export async function productsInSharedCategories(
   db: D1Database,
   productIds: number[],
   limit: number,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Product[]> {
   if (productIds.length === 0 || limit <= 0) return [];
   const ph = productIds.map(() => '?').join(',');
@@ -232,7 +266,7 @@ export async function productsInSharedCategories(
     )
     .bind(...productIds, ...productIds, limit)
     .all<Product>();
-  return results ?? [];
+  return localizeProducts(results ?? [], locale);
 }
 
 /** Replace a product's category links with the given set. */
@@ -261,6 +295,7 @@ export async function productsInCategory(
   limit: number,
   offset = 0,
   orderBy = 'created_at DESC',
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Product[]> {
   const { results } = await db
     .prepare(
@@ -277,7 +312,7 @@ export async function productsInCategory(
     )
     .bind(categoryId, limit, offset)
     .all<Product>();
-  return results ?? [];
+  return localizeProducts(results ?? [], locale);
 }
 
 /** Total active products in a category + its descendants (for pagination). */

@@ -37,10 +37,17 @@ export async function savePageBody(
     body_markdown: string;
     published: number;
     layout: string;
+    title_zh?: string | null;
+    body_zh?: string | null;
   },
   options: { baseUrl?: string } = {},
 ): Promise<SaveResult> {
-  const referenced = extractMediaKeys(fields.body_markdown, { baseUrl: options.baseUrl });
+  // The Chinese body can embed library images too; claim them with the same
+  // batch so the media library refuses to delete an image either body uses.
+  const referenced = extractMediaKeys(
+    fields.body_zh ? `${fields.body_markdown}\n\n${fields.body_zh}` : fields.body_markdown,
+    { baseUrl: options.baseUrl },
+  );
   const resolved = await findMediaByKeys(db, referenced);
   const resolvedKeys = new Set(resolved.map((m) => m.image_key));
   const unresolved = referenced.filter((key) => !resolvedKeys.has(key));
@@ -64,6 +71,8 @@ export async function savePageBody(
                 slug = ?3,
                 body_markdown = ?4,
                 layout = ?5,
+                title_zh = ?9,
+                body_zh = ?10,
                 published = CASE
                   WHEN (SELECT COUNT(*) FROM page_media WHERE page_id = ?1) = ?6
                   THEN ?7 ELSE ?8 END,
@@ -79,6 +88,8 @@ export async function savePageBody(
         resolved.length,
         okValue,
         blockedValue,
+        fields.title_zh ?? null,
+        fields.body_zh ?? null,
       ),
   ]);
 

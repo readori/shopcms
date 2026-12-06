@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { Product } from './db';
 import { normalizeSearchQuery } from '../search/query';
+import { cjkSearchTerms, likePattern, MAX_CJK_MATCHES } from '../search/cjk';
 
 /**
  * Turn raw user input into a safe FTS5 MATCH query. FTS5 throws a syntax error
@@ -61,6 +62,63 @@ export async function searchProducts(
         LIMIT ? OFFSET ?`,
     )
     .bind(query, ...excludeIds, limit, offset)
+    .all<Product>();
+  return results ?? [];
+}
+
+/**
+ * WHERE fragment + binds for the CJK path: every term must match name_zh,
+ * description_zh or name (LIKE, escaped, parameterized). Null = nothing to match.
+ */
+function cjkWhere(raw: string, excludeIds: number[]): { sql: string; binds: unknown[]; first: string } | null {
+  const terms = cjkSearchTerms(normalizeSearchQuery(raw));
+  if (terms.length === 0) return null;
+  const patterns = terms.map(likePattern);
+  const clause =
+    "(p.name_zh LIKE ? ESCAPE '\\' OR p.description_zh LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\')";
+  return {
+    sql: `p.active = 1 AND ${patterns.map(() => clause).join(' AND ')}${exclusionSql(excludeIds)}`,
+    binds: [...patterns.flatMap((p) => [p, p, p]), ...excludeIds],
+    first: patterns[0],
+  };
+}
+
+/** Matches for a CJK query, capped at MAX_CJK_MATCHES (a bound, like FTS paging). */
+export async function countCjkProducts(
+  db: D1Database,
+  raw: string,
+  excludeIds: number[] = [],
+): Promise<number> {
+  const where = cjkWhere(raw, excludeIds);
+  if (!where) return 0;
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM products p WHERE ${where.sql} LIMIT ${MAX_CJK_MATCHES})`)
+    .bind(...where.binds)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/** One page of CJK matches: Chinese-name hits first, then English-name, then newest. */
+export async function searchCjkProducts(
+  db: D1Database,
+  raw: string,
+  limit = 50,
+  offset = 0,
+  excludeIds: number[] = [],
+): Promise<Product[]> {
+  const where = cjkWhere(raw, excludeIds);
+  const bounded = Math.min(limit, MAX_CJK_MATCHES - offset);
+  if (!where || bounded <= 0) return [];
+  const { results } = await db
+    .prepare(
+      `SELECT p.* FROM products p
+        WHERE ${where.sql}
+        ORDER BY CASE WHEN p.name_zh LIKE ? ESCAPE '\\' THEN 0
+                      WHEN p.name LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END,
+                 p.created_at DESC, p.id DESC
+        LIMIT ? OFFSET ?`,
+    )
+    .bind(...where.binds, where.first, where.first, bounded, offset)
     .all<Product>();
   return results ?? [];
 }

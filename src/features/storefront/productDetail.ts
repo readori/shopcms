@@ -10,6 +10,7 @@ import { productImageSources, productImageUrl, type ImageDelivery } from '../pro
 import { stockState } from '../products/stock';
 import { catalogPath } from '../settings/home';
 import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
 import type {
@@ -62,6 +63,8 @@ export interface ProductDetailOptions {
   /** Absolute origin for SEO URLs. */
   origin: string;
   pathname: string;
+  /** Render language; defaults to English. */
+  locale?: Locale;
 }
 
 function heroImage(
@@ -88,14 +91,15 @@ export async function loadProductDetail(
   db: D1Database,
   options: ProductDetailOptions,
 ): Promise<LoadedProductDetail> {
-  const product = options.slug ? await getProductBySlug(db, options.slug) : null;
+  const locale = options.locale ?? DEFAULT_LOCALE;
+  const product = options.slug ? await getProductBySlug(db, options.slug, locale) : null;
   if (!product) return { status: 'not_found' };
 
   // Independent once the product is known. Run together so an uncached render
   // pays one concurrent wait instead of a serial chain.
   const [categories, storedRelated, variants, extras, gallery] = await Promise.all([
-    categoriesForProduct(db, product.id),
-    getRelatedStored(product, RELATED_TARGET),
+    categoriesForProduct(db, product.id, locale),
+    getRelatedStored(product, RELATED_TARGET, locale),
     listVariants(db, product.id),
     listExtras(db, product.id),
     listProductImages(db, product.id),
@@ -105,7 +109,7 @@ export async function loadProductDetail(
   let related = semantic;
   if (related.length < RELATED_TARGET) {
     const seen = new Set(related.map((p) => p.id));
-    const byCategory = await relatedProducts(db, product.id, RELATED_TARGET + semantic.length);
+    const byCategory = await relatedProducts(db, product.id, RELATED_TARGET + semantic.length, locale);
     related = [...related, ...byCategory.filter((p) => !seen.has(p.id))].slice(0, RELATED_TARGET);
   }
 

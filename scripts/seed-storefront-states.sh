@@ -42,6 +42,9 @@ npx wrangler d1 execute DB --local --file ./seed.sql >/dev/null
 echo "Seeding storefront states…"
 npx wrangler d1 execute DB --local --file ./test/fixtures/storefront-states.sql >/dev/null
 
+echo "Seeding Chinese content (/zh)…"
+npx wrangler d1 execute DB --local --file ./scripts/seed-zh-content.sql >/dev/null
+
 # Gallery rows point at object keys. Without matching objects the page renders
 # with broken images, which makes the gallery unusable for exactly the visual
 # review this seed exists to enable.
@@ -84,6 +87,8 @@ Seeded. Routes worth looking at (npm run dev):
   /products/pagination-item-5      low stock
   /products/pagination-item-3      row currency differs from the store's
   /pages/about                     content page
+  /zh/products/sample-tee          Chinese name/description (also /zh/categories/apparel,
+                                   /zh/pages/about, /zh/search?q=T恤)
   /cart  /checkout  /account       shell on transactional and auth routes
   /no-such-page                    404
 

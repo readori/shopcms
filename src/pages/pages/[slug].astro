@@ -5,11 +5,14 @@ import ContentPage from '#theme/ContentPage.astro';
 import { getConfig } from '../../config';
 import { getPublishedPageBySlug } from '../../features/pages/db';
 import { pageImageDimensions } from '../../features/media/db';
+import { getLocale } from '../../features/i18n/locales';
 import { renderMarkdown, markdownExcerpt } from '../../features/pages/markdown';
 import { normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
 
+const locale = getLocale(Astro.locals);
 const { slug } = Astro.params;
-const page = slug ? await getPublishedPageBySlug(env.DB, slug) : null;
+// zh: title/body come from title_zh/body_zh when set, through the same renderer.
+const page = slug ? await getPublishedPageBySlug(env.DB, slug, locale) : null;
 
 // Drafts are indistinguishable from missing pages here — the query filters on
 // published, so an unpublished slug is a 404 rather than a private preview.

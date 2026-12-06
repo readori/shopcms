@@ -1,5 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { withPublicId } from '../ids/publicId.ts';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales.ts';
+import { localizeProduct, localizeProducts } from '../i18n/content.ts';
 
 export interface Product {
   id: number;
@@ -25,6 +27,9 @@ export interface Product {
   /** Precomputed semantic neighbours as a JSON id array; null = not computed yet
    *  (see migration 0024 / features/search relatedIds). */
   related_ids: string | null;
+  /** Optional Chinese translations (migration 0040); blank/NULL = use English. */
+  name_zh?: string | null;
+  description_zh?: string | null;
   created_at: string;
 }
 
@@ -38,6 +43,9 @@ export interface ProductFields {
   active: number;
   weight_grams: number | null;
   requires_shipping: number;
+  /** Chinese translations; NULL clears them. Omitted by non-admin callers. */
+  name_zh?: string | null;
+  description_zh?: string | null;
 }
 
 /** Full input for create/update — form fields plus resolved image key + slug. */
@@ -52,6 +60,7 @@ export async function listProducts(
   limit: number,
   offset = 0,
   orderBy = 'created_at DESC',
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Product[]> {
   const { results } = await db
     .prepare(
@@ -59,7 +68,7 @@ export async function listProducts(
     )
     .bind(limit, offset)
     .all<Product>();
-  return results ?? [];
+  return localizeProducts(results ?? [], locale);
 }
 
 /** Total active products (for pagination). */
@@ -179,14 +188,18 @@ export async function setRelatedIds(
     .run();
 }
 
-export async function getProductsByIds(db: D1Database, ids: number[]): Promise<Product[]> {
+export async function getProductsByIds(
+  db: D1Database,
+  ids: number[],
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<Product[]> {
   if (ids.length === 0) return [];
   const placeholders = ids.map(() => '?').join(',');
   const { results } = await db
     .prepare(`SELECT * FROM products WHERE id IN (${placeholders}) AND active = 1`)
     .bind(...ids)
     .all<Product>();
-  const byId = new Map((results ?? []).map((p) => [p.id, p]));
+  const byId = new Map(localizeProducts(results ?? [], locale).map((p) => [p.id, p]));
   return ids.map((id) => byId.get(id)).filter((p): p is Product => p !== undefined);
 }
 
@@ -194,6 +207,7 @@ export async function getProductsByIds(db: D1Database, ids: number[]): Promise<P
 export async function getProductsByPublicIds(
   db: D1Database,
   publicIds: string[],
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Product[]> {
   if (publicIds.length === 0) return [];
   const placeholders = publicIds.map(() => '?').join(',');
@@ -201,7 +215,7 @@ export async function getProductsByPublicIds(
     .prepare(`SELECT * FROM products WHERE public_id IN (${placeholders}) AND active = 1`)
     .bind(...publicIds)
     .all<Product>();
-  return results ?? [];
+  return localizeProducts(results ?? [], locale);
 }
 
 export async function getProduct(db: D1Database, id: number): Promise<Product | null> {
@@ -380,13 +394,26 @@ export async function makeImagePrimary(
 }
 
 /** Product by its prefixed public ID (boundary resolution; null if missing). */
-export async function getProductByPublicId(db: D1Database, publicId: string): Promise<Product | null> {
-  return db.prepare('SELECT * FROM products WHERE public_id = ?').bind(publicId).first<Product>();
+export async function getProductByPublicId(
+  db: D1Database,
+  publicId: string,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<Product | null> {
+  const row = await db
+    .prepare('SELECT * FROM products WHERE public_id = ?')
+    .bind(publicId)
+    .first<Product>();
+  return row ? localizeProduct(row, locale) : null;
 }
 
 /** Single product by public slug, or null if missing. */
-export async function getProductBySlug(db: D1Database, slug: string): Promise<Product | null> {
-  return db.prepare('SELECT * FROM products WHERE slug = ?').bind(slug).first<Product>();
+export async function getProductBySlug(
+  db: D1Database,
+  slug: string,
+  locale: Locale = DEFAULT_LOCALE,
+): Promise<Product | null> {
+  const row = await db.prepare('SELECT * FROM products WHERE slug = ?').bind(slug).first<Product>();
+  return row ? localizeProduct(row, locale) : null;
 }
 
 /** Insert a product and return its new id (needed for category links). */
@@ -394,11 +421,11 @@ export async function createProduct(db: D1Database, p: ProductInput): Promise<nu
   return withPublicId('product', async (publicId) => {
     const row = await db
       .prepare(
-        `INSERT INTO products (name, slug, description, price_cents, currency, image_key, stock, active, weight_grams, requires_shipping, public_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO products (name, slug, description, price_cents, currency, image_key, stock, active, weight_grams, requires_shipping, public_id, name_zh, description_zh)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id`,
       )
-      .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, publicId)
+      .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, publicId, p.name_zh ?? null, p.description_zh ?? null)
       .first<{ id: number }>();
     return row!.id;
   });
@@ -409,10 +436,10 @@ export async function updateProduct(db: D1Database, id: number, p: ProductInput)
     .prepare(
       `UPDATE products
          SET name = ?, slug = ?, description = ?, price_cents = ?, currency = ?, image_key = ?, stock = ?, active = ?,
-             weight_grams = ?, requires_shipping = ?
+             weight_grams = ?, requires_shipping = ?, name_zh = ?, description_zh = ?
        WHERE id = ?`,
     )
-    .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, id)
+    .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, p.name_zh ?? null, p.description_zh ?? null, id)
     .run();
 }
 

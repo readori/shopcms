@@ -1,6 +1,13 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { SearchProvider, SearchResult } from './provider';
-import { countSearchProducts, searchProducts, suggestQuery } from '../products/search';
+import {
+  countCjkProducts,
+  countSearchProducts,
+  searchCjkProducts,
+  searchProducts,
+  suggestQuery,
+} from '../products/search';
+import { hasCjk } from './cjk';
 import { normalizeSearchQuery } from './query';
 
 /**
@@ -16,6 +23,15 @@ export function createFtsSearch(db: D1Database): SearchProvider {
       const limit = Math.max(0, Math.trunc(options.limit ?? 50));
       const offset = Math.max(0, Math.trunc(options.offset ?? 0));
       const excludeIds = options.excludeIds ?? [];
+      // FTS5's tokenizer can't segment Chinese: CJK queries take the bounded LIKE
+      // path (no typo correction — there is no vocabulary to snap to). Latin
+      // queries keep the FTS path below, untouched.
+      if (hasCjk(normalized)) {
+        const total = await countCjkProducts(db, normalized, excludeIds);
+        const products =
+          total > 0 ? await searchCjkProducts(db, normalized, limit, offset, excludeIds) : [];
+        return { products, total, correctedTo: null };
+      }
       const directTotal = await countSearchProducts(db, normalized);
       if (directTotal > 0) {
         const total =

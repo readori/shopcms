@@ -38,3 +38,16 @@
 | `src/pages/404.astro` | 两个链接加 `inline-flex min-h-12 items-center` | 可点击盒 ≥ 48px（V1-SPEC §3） |
 | `.github/workflows/deploy.yml` | 重写为一键部署：只需 2 个 Secrets；自动查找或创建 D1/R2；迁移先于部署；可选 `QIWU_ADMIN_PASSWORD` 预置管理员密码；首次运行生成 `AUTH_SECRET`/`SECRETS_KEK`（已存在则保留）；Summary 输出店面地址 | 用户要求「一键部署」；上游需要手工建资源并填 `CF_D1_ID`，且上线时 `/admin/setup` 处于开放窗口 |
 | `scripts/ci-provision.sh`、`scripts/ci-seed-admin.mjs` | 新增：资源幂等创建与模板渲染；用应用自身的 `hashPassword()` 生成种子 SQL | 同上；只在 CI 中运行，不影响运行时 |
+| `migrations/0040_content_translations.sql`（新增） | `products.name_zh/description_zh`、`categories.name_zh`、`pages.title_zh/body_zh`、`menu_items.label_zh`，可空 TEXT | ADR 2b：中文内容翻译，增量加列（不变量 6） |
+| `src/features/i18n/content.ts`（新增，本店文件） | 按 locale 选择翻译字段的纯函数（`localizedColumn`、`localizeRow`…） | 数据层统一出口，英文输出不变 |
+| `src/features/products/db.ts` | `Product`/`ProductFields` 加 zh 字段；`listProducts`、`getProductsByIds`、`getProductsByPublicIds`、`getProductBySlug`、`getProductByPublicId` 加可选 `locale`；`createProduct`/`updateProduct` 写 zh 列 | 2b 读写；默认 en，老调用方不变 |
+| `src/features/categories/db.ts` | `Category` 加 `name_zh`；列表/详情/祖先/商品读取函数加可选 `locale`（`ancestors` 与 `categoriesForProducts` 的显式列加 `name_zh`）；创建/更新写 `name_zh` | 同上 |
+| `src/features/pages/db.ts`、`src/features/pages/save.ts`、`src/features/pages/form.ts` | `Page` 加 zh 字段；`getPublishedPageBySlug` 加 `locale`；保存写 `title_zh/body_zh`（正文里的媒体引用与英文正文一并认领）；`parsePageForm` 返回 `title_zh/body_zh`（`form.test.ts` 期望对象相应加两个 null 字段） | 同上；不变量 10/11 |
+| `src/features/navigation/db.ts` | `MENU_ITEMS_SQL` 改由 `menuItemsSql(locale)` 生成（en 与原语句仅多选 `label_zh`）；`MenuItem.labelZh`；`addMenuItem`/`setMenuItemLabel` 写 `label_zh` | 页头/页脚中文标签 |
+| `src/middleware.ts` | 菜单查询用 `menuItemsSql(getLocale(locals))` | 菜单随请求语言 |
+| `src/features/products/search.ts`、`src/features/search/fts.ts`、`src/features/search/cjk.ts`（新增） | 含 CJK 的查询走有上限的参数化 LIKE（name_zh/description_zh/name），拉丁查询仍走 FTS | FTS5 unicode61 不切分中文 |
+| `src/features/storefront/catalog.ts`、`src/features/storefront/productDetail.ts`、`src/features/search/index.ts`（`getRelatedStored`）、`src/features/cart/cart.ts`（`resolveCart`） | 把 `locale` 传入数据层 | 目录、详情（含 JSON-LD）、相关商品、购物车按语言读名称 |
+| `src/pages/products/[slug].astro`、`categories/[slug].astro`、`pages/[slug].astro`、`search.astro`、`cart.astro`、`partials/cart.astro`、`express.astro` | 传 `locale` 给读取函数；搜索结果叠加 zh 名称 | 同上；订单入库名称不变（checkout/api 不传 locale） |
+| `src/features/products/ProductForm.astro`、`src/features/products/form.ts`、`src/features/categories/CategoryForm.astro`、`src/features/categories/form.ts`、`src/pages/api/admin/categories*.ts` | 后台「中文 / Chinese」字段组；解析与写入 | 2b 后台录入 |
+| `src/pages/admin/pages/[id]/edit.astro`、`src/pages/admin/navigation.astro`、`src/pages/api/admin/navigation.ts` | 页面编辑器加中文标题/正文（预览走同一服务端渲染端点）；菜单项编辑与新增加中文标签 | 同上 |
+| `scripts/seed-storefront-states.sh`、`scripts/seed-zh-content.sql`（新增） | 本地种子加中文内容（Sample Tee/Mug、Apparel、About、菜单标签） | 截图要能看到中文内容 |

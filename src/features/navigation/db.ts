@@ -1,6 +1,8 @@
 import type { D1Database, D1PreparedStatement } from '@cloudflare/workers-types';
 import { catalogPath, resolveHomePath } from '../settings/home.ts';
 import { withPublicId } from '../ids/publicId.ts';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales.ts';
+import { localizedColumn } from '../i18n/content.ts';
 
 export type MenuLocation = 'header' | 'footer';
 export type MenuTargetType = 'home' | 'catalog' | 'page' | 'product' | 'category';
@@ -39,6 +41,17 @@ export const SINGLETON_LABELS: Record<'home' | 'catalog', string> = {
   catalog: 'Shop',
 };
 
+/**
+ * zh singleton labels. Spelled out (not read from the message catalog) because
+ * this module is also loaded by the node-run integration tests, which can't
+ * resolve the catalog's extensionless imports; db.test.ts pins them to
+ * `nav.home` / `nav.shop` so they cannot drift.
+ */
+export const SINGLETON_LABELS_ZH: Record<'home' | 'catalog', string> = {
+  home: '首页',
+  catalog: '选购',
+};
+
 /** Label overrides are merchant free text; bound it before it reaches the DOM. */
 export const MAX_MENU_LABEL = 60;
 
@@ -50,6 +63,8 @@ export interface MenuItemRow {
   target_id: number | null;
   position: number;
   label: string | null;
+  /** Optional Chinese link text (migration 0040). */
+  label_zh?: string | null;
   target_name: string | null;
   target_slug: string | null;
   available: number;
@@ -65,6 +80,8 @@ export interface MenuItem {
   position: number;
   /** Merchant override, or null when the target's own name is used. */
   label: string | null;
+  /** Merchant's Chinese override (admin editing); the storefront reads `text`. */
+  labelZh: string | null;
   /** What actually renders. */
   text: string;
   /**
@@ -109,7 +126,13 @@ export const EMPTY_MENUS: Menus = { header: [], footer: [] };
  * Singleton labels are supplied here. Without them an unlabelled Home or Catalog
  * item resolves COALESCE(NULL, NULL) and renders an empty, invisible link.
  */
-export const MENU_ITEMS_SQL = `
+export function menuItemsSql(locale: Locale = DEFAULT_LOCALE): string {
+  // zh: the Chinese override wins over the English one, and a target's own name
+  // is its Chinese name when it has one. Singletons use the catalog's words.
+  const home = locale === 'zh' ? SINGLETON_LABELS_ZH.home : SINGLETON_LABELS.home;
+  const catalog = locale === 'zh' ? SINGLETON_LABELS_ZH.catalog : SINGLETON_LABELS.catalog;
+  const label = locale === 'zh' ? "COALESCE(NULLIF(mi.label_zh, ''), mi.label)" : 'mi.label';
+  return `
 WITH bounded AS (
   SELECT * FROM (
     SELECT * FROM menu_items WHERE location = 'header'
@@ -122,13 +145,14 @@ WITH bounded AS (
   )
 )
 SELECT
-  mi.id, mi.public_id, mi.location, mi.target_type, mi.target_id, mi.position, mi.label,
+  mi.id, mi.public_id, mi.location, mi.target_type, mi.target_id, mi.position, ${label} AS label,
+  mi.label_zh,
   CASE mi.target_type
-    WHEN 'home'     THEN '${SINGLETON_LABELS.home}'
-    WHEN 'catalog'  THEN '${SINGLETON_LABELS.catalog}'
-    WHEN 'page'     THEN pg.title
-    WHEN 'product'  THEN pr.name
-    WHEN 'category' THEN c.name
+    WHEN 'home'     THEN '${home}'
+    WHEN 'catalog'  THEN '${catalog}'
+    WHEN 'page'     THEN ${localizedColumn('title', locale, 'pg')}
+    WHEN 'product'  THEN ${localizedColumn('name', locale, 'pr')}
+    WHEN 'category' THEN ${localizedColumn('name', locale, 'c')}
   END AS target_name,
   CASE mi.target_type
     WHEN 'page'     THEN pg.slug
@@ -147,6 +171,10 @@ LEFT JOIN pages      pg ON mi.target_type = 'page'     AND pg.id = mi.target_id
 LEFT JOIN products   pr ON mi.target_type = 'product'  AND pr.id = mi.target_id
 LEFT JOIN categories c  ON mi.target_type = 'category' AND c.id  = mi.target_id
 ORDER BY mi.location, mi.position, mi.id`;
+}
+
+/** English (and admin) read; the storefront picks its locale's variant. */
+export const MENU_ITEMS_SQL = menuItemsSql('en');
 
 /**
  * Where an item points. Resolved in code, not SQL, because 'catalog' depends on
@@ -182,6 +210,7 @@ export function toMenuItem(row: MenuItemRow, homePage: string | null | undefined
     targetId: row.target_id,
     position: row.position,
     label: row.label,
+    labelZh: row.label_zh ?? null,
     text: row.label ?? row.target_name ?? '',
     targetName: row.target_name,
     href: resolveMenuHref(row.target_type, row.target_slug, homePage),
@@ -210,8 +239,9 @@ export function visibleItems(items: MenuItem[]): MenuItem[] {
 export async function getMenus(
   db: D1Database,
   homePage: string | null | undefined,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Menus> {
-  const { results } = await db.prepare(MENU_ITEMS_SQL).all<MenuItemRow>();
+  const { results } = await db.prepare(menuItemsSql(locale)).all<MenuItemRow>();
   return groupMenus(results ?? [], homePage);
 }
 
@@ -257,19 +287,21 @@ export async function addMenuItem(
     targetType: MenuTargetType;
     targetId: number | null;
     label: string | null;
+    labelZh?: string | null;
   },
 ): Promise<AddResult> {
   const { location, targetType, targetId, label } = input;
+  const labelZh = input.labelZh ?? null;
   const cap = MENU_CAPS[location];
 
   try {
     const result = await withPublicId('navItem', (publicId) =>
       db
         .prepare(
-          `INSERT INTO menu_items (location, target_type, target_id, label, position, public_id)
+          `INSERT INTO menu_items (location, target_type, target_id, label, position, public_id, label_zh)
            SELECT ?1, ?2, ?3, ?4,
                   (SELECT COALESCE(MAX(position), -1) + 1 FROM menu_items WHERE location = ?1),
-                  ?6
+                  ?6, ?7
             WHERE (SELECT COUNT(*) FROM menu_items WHERE location = ?1) < ?5
               AND (
                     (?2 IN ('home', 'catalog') AND ?3 IS NULL)
@@ -282,7 +314,7 @@ export async function addMenuItem(
                 AND EXISTS (SELECT 1 FROM menu_items WHERE location = ?1 AND target_type = ?2)
               )`,
         )
-        .bind(location, targetType, targetId, label, cap, publicId)
+        .bind(location, targetType, targetId, label, cap, publicId, labelZh)
         .run(),
     );
 
@@ -353,12 +385,24 @@ export async function removeMenuItem(db: D1Database, id: number): Promise<void> 
   await db.prepare('DELETE FROM menu_items WHERE id = ?').bind(id).run();
 }
 
+/**
+ * `labelZh` undefined leaves the Chinese label alone (callers that only know the
+ * English field); null clears it.
+ */
 export async function setMenuItemLabel(
   db: D1Database,
   id: number,
   label: string | null,
+  labelZh?: string | null,
 ): Promise<void> {
-  await db.prepare('UPDATE menu_items SET label = ? WHERE id = ?').bind(label, id).run();
+  if (labelZh === undefined) {
+    await db.prepare('UPDATE menu_items SET label = ? WHERE id = ?').bind(label, id).run();
+    return;
+  }
+  await db
+    .prepare('UPDATE menu_items SET label = ?, label_zh = ? WHERE id = ?')
+    .bind(label, labelZh, id)
+    .run();
 }
 
 /**

@@ -92,6 +92,22 @@ const inputClass =
       <p class="mt-1 text-xs text-gray-500">Plain text or Markdown — paragraphs, lists, links, and <code>/images/…</code> media render on the product page.</p>
   </div>
 
+  {/* Chinese content shown on /zh pages. Both fields are optional: blank falls
+      back to the English text above. */}
+  <fieldset class="space-y-4 rounded-md border border-line p-4" data-zh-fieldset>
+    <legend class="px-2 text-sm font-medium">中文 / Chinese</legend>
+    <div>
+      <label class="block text-sm font-medium" for="name_zh">Chinese name (optional)</label>
+      <input id="name_zh" name="name_zh" type="text" lang="zh-Hans" value={product?.name_zh ?? ''} class={inputClass} />
+    </div>
+    <div>
+      <label class="block text-sm font-medium" for="description_zh">Chinese description (optional)</label>
+      <textarea id="description_zh" name="description_zh" rows="3" lang="zh-Hans" class={inputClass}
+        >{product?.description_zh ?? ''}</textarea>
+      <p class="mt-1 text-xs text-gray-500">Plain text or Markdown, like the English description. Leave blank to show the English text on the Chinese storefront.</p>
+    </div>
+  </fieldset>
+
   <div class="grid grid-cols-2 gap-4">
     <div>
       <label class="block text-sm font-medium" for="price">Price (USD)</label>

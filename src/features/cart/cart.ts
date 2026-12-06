@@ -7,6 +7,7 @@ import {
   type ProductVariant,
   type ProductExtra,
 } from '../products/variants';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
 import { parseCartKey, lineUnitPriceCents } from './key';
 
 const COOKIE = 'cart';
@@ -99,6 +100,7 @@ export function cartCount(cart: Cart): number {
 export async function resolveCart(
   db: D1Database,
   cart: Cart,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<{ lines: CartLine[]; subtotalCents: number }> {
   const requested = Object.entries(cart).flatMap(([key, qty]) => {
     const parsed = parseCartKey(key);
@@ -107,7 +109,11 @@ export async function resolveCart(
   if (requested.length === 0) return { lines: [], subtotalCents: 0 };
 
   const [products, variants, extras] = await Promise.all([
-    getProductsByPublicIds(db, [...new Set(requested.map((line) => line.parsed.productPublicId))]),
+    getProductsByPublicIds(
+      db,
+      [...new Set(requested.map((line) => line.parsed.productPublicId))],
+      locale,
+    ),
     getActiveVariantsByPublicIds(
       db,
       requested.flatMap((line) =>

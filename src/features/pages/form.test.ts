@@ -18,6 +18,8 @@ describe('parsePageForm', () => {
         body_markdown: '',
         published: 0,
         layout: 'standard',
+        title_zh: null,
+        body_zh: null,
       },
     });
   });

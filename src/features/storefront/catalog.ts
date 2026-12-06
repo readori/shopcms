@@ -141,22 +141,25 @@ export async function loadCatalogPage(
     options.searchParams.get('dir'),
   );
   const order = orderByClause(sort, dir);
+  const locale = options.locale ?? DEFAULT_LOCALE;
 
-  const [total, categories] = await Promise.all([countProducts(db), listCategories(db)]);
+  const [total, categories] = await Promise.all([
+    countProducts(db),
+    listCategories(db, locale),
+  ]);
   const { page, offset, totalPages } = paginate(
     options.searchParams,
     total,
     PAGE_SIZE,
     MAX_PUBLIC_PAGE,
   );
-  const products = await listProducts(db, PAGE_SIZE, offset, order);
+  const products = await listProducts(db, PAGE_SIZE, offset, order, locale);
 
   addCacheTags(
     options.responseHeaders,
     productCacheTags(products.map((product) => product.public_id)),
   );
 
-  const locale = options.locale ?? DEFAULT_LOCALE;
   return {
     locale,
     eyebrow: options.eyebrow,

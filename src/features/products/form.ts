@@ -61,8 +61,24 @@ export function parseProductForm(
     };
   }
 
+  // Chinese translations: optional, blank → NULL. The English name/description
+  // carry no length cap here, so neither do these (same limits as the originals).
+  const name_zh = String(form.get('name_zh') ?? '').trim() || null;
+  const description_zh = String(form.get('description_zh') ?? '').trim() || null;
+
   return {
-    data: { name, description, price_cents, currency, stock, active, weight_grams, requires_shipping },
+    data: {
+      name,
+      description,
+      price_cents,
+      currency,
+      stock,
+      active,
+      weight_grams,
+      requires_shipping,
+      name_zh,
+      description_zh,
+    },
   };
 }
 

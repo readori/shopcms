@@ -116,6 +116,8 @@ try {
        body_markdown TEXT NOT NULL DEFAULT '',
        published INTEGER NOT NULL DEFAULT 0,
        layout TEXT NOT NULL DEFAULT 'standard',
+       title_zh TEXT,
+       body_zh TEXT,
        created_at TEXT NOT NULL DEFAULT (datetime('now')),
        updated_at TEXT NOT NULL DEFAULT (datetime('now')))`,
     `CREATE TABLE page_media (

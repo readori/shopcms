@@ -97,6 +97,8 @@ async function freshDb({ seedBefore } = {}) {
   for (const stmt of statements(MIGRATION)) await db.exec(stmt.replace(/\n\s*/g, ' '));
   // 0033 adds public_id after 0028; the creation path writes it, so mirror it.
   await db.exec('ALTER TABLE menu_items ADD COLUMN public_id TEXT');
+  // 0040 adds the Chinese link text the storefront query selects.
+  await db.exec('ALTER TABLE menu_items ADD COLUMN label_zh TEXT');
   return db;
 }
 

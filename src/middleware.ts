@@ -11,7 +11,7 @@ import {
   STORE_SETTINGS_SQL,
 } from './features/settings/db';
 import {
-  MENU_ITEMS_SQL,
+  menuItemsSql,
   EMPTY_MENUS,
   groupMenus,
   type MenuItemRow,
@@ -35,7 +35,7 @@ import {
   strippedUrl,
 } from './features/i18n/request';
 import { localizeHref } from './features/i18n/href';
-import type { Locale } from './features/i18n/locales';
+import { getLocale, type Locale } from './features/i18n/locales';
 
 /**
  * Admin auth gate. Protects BOTH the admin UI (`/admin/*`) and the admin API
@@ -85,7 +85,8 @@ async function gate(
       if (wantsMenus) {
         const [settings, menus] = await env.DB.batch<Record<string, string>>([
           env.DB.prepare(STORE_SETTINGS_SQL),
-          env.DB.prepare(MENU_ITEMS_SQL),
+          // Menu labels follow the request language (zh falls back to English per item).
+          env.DB.prepare(menuItemsSql(getLocale(context.locals))),
         ]);
         context.locals.settings = parseStoreSettings(
           (settings.results ?? []) as Array<{ key: string; value: string }>,

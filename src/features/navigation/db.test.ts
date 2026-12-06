@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { t } from '../i18n/t';
 import {
   resolveMenuHref,
   toMenuItem,
@@ -10,6 +11,8 @@ import {
   isSingleton,
   MENU_CAPS,
   MENU_ITEMS_SQL,
+  menuItemsSql,
+  SINGLETON_LABELS_ZH,
   MAX_MENU_LABEL,
   type MenuItemRow,
 } from './db';
@@ -157,5 +160,37 @@ describe('MENU_ITEMS_SQL', () => {
   it('keeps the header cap at what a single header row can hold', () => {
     expect(MENU_CAPS.header).toBeLessThanOrEqual(6);
     expect(MENU_CAPS.footer).toBe(50); // matches MAX_FOOTER_PAGE_LINKS: seed is lossless
+  });
+});
+
+describe('menuItemsSql locale variants', () => {
+  it('keeps the English statement as the default export', () => {
+    expect(menuItemsSql('en')).toBe(MENU_ITEMS_SQL);
+    expect(MENU_ITEMS_SQL).not.toContain("NULLIF(mi.label_zh");
+  });
+
+  it('prefers Chinese labels and names for zh, falling back per field', () => {
+    const sql = menuItemsSql('zh');
+    expect(sql).toContain("COALESCE(NULLIF(mi.label_zh, ''), mi.label) AS label");
+    expect(sql).toContain("COALESCE(NULLIF(pg.title_zh, ''), pg.title)");
+    expect(sql).toContain("COALESCE(NULLIF(pr.name_zh, ''), pr.name)");
+    expect(sql).toContain("COALESCE(NULLIF(c.name_zh, ''), c.name)");
+    expect(sql).toContain("THEN '首页'");
+    // still bounded before joining, same shape as English
+    expect(sql).toContain(`LIMIT ${MENU_CAPS.header}`);
+    expect(sql.trimEnd().endsWith('ORDER BY mi.location, mi.position, mi.id')).toBe(true);
+  });
+
+  it('exposes the Chinese override to admin without changing the English label', () => {
+    const item = toMenuItem(row({ label: 'Our story', label_zh: '我们的故事' }), null);
+    expect(item.text).toBe('Our story');
+    expect(item.labelZh).toBe('我们的故事');
+  });
+});
+
+describe('zh singleton labels', () => {
+  it('match the message catalog', () => {
+    expect(SINGLETON_LABELS_ZH.home).toBe(t('zh', 'nav.home'));
+    expect(SINGLETON_LABELS_ZH.catalog).toBe(t('zh', 'nav.shop'));
   });
 });

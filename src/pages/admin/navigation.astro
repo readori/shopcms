@@ -215,6 +215,17 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
       </label>
 
       <label class="text-xs uppercase tracking-wider text-gray-500">
+        中文 / Chinese label (optional)
+        <input
+          type="text"
+          name="label_zh"
+          lang="zh-Hans"
+          maxlength={MAX_MENU_LABEL}
+          class="mt-1 block rounded-md border border-line px-3 py-2 text-sm normal-case tracking-normal"
+        />
+      </label>
+
+      <label class="text-xs uppercase tracking-wider text-gray-500">
         Add to
         <select
           name="location"
@@ -351,6 +362,26 @@ const locations: { key: MenuLocation; title: string; note: string }[] = [
                               Save
                             </button>
                           </div>
+                          <fieldset class="mt-2">
+                            <legend class="block text-[10px] uppercase tracking-wider text-gray-500">
+                              中文 / Chinese
+                            </legend>
+                            <label
+                              for={`label-zh-${item.publicId}`}
+                              class="mt-1 block text-[10px] uppercase tracking-wider text-gray-500"
+                            >
+                              Chinese link text (optional)
+                            </label>
+                            <input
+                              id={`label-zh-${item.publicId}`}
+                              type="text"
+                              name="label_zh"
+                              lang="zh-Hans"
+                              value={item.labelZh ?? ''}
+                              maxlength={MAX_MENU_LABEL}
+                              class="mt-1 w-full rounded border border-line bg-white px-2 py-1 text-xs focus:border-brand focus:outline-none"
+                            />
+                          </fieldset>
                           <p class="mt-1 text-[10px] text-gray-500">
                             Changes only what this menu shows
                             {item.targetName ? ` — leave blank to use “${item.targetName}”` : ''}.

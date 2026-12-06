@@ -29,6 +29,15 @@ const inputClass =
     <input id="name" name="name" type="text" required value={category?.name ?? ''} class={inputClass} />
   </div>
 
+  <fieldset class="space-y-4 rounded-md border border-line p-4" data-zh-fieldset>
+    <legend class="px-2 text-sm font-medium">中文 / Chinese</legend>
+    <div>
+      <label class="block text-sm font-medium" for="name_zh">Chinese name (optional)</label>
+      <input id="name_zh" name="name_zh" type="text" lang="zh-Hans" value={category?.name_zh ?? ''} class={inputClass} />
+      <p class="mt-1 text-xs text-gray-500">Shown on the Chinese storefront. Leave blank to use the English name.</p>
+    </div>
+  </fieldset>
+
   <div>
     <label class="block text-sm font-medium" for="slug">
       Slug <span class="text-faint">(URL — blank to auto-generate from name)</span>

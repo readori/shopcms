@@ -13,6 +13,7 @@ import {
 import type { SearchResult } from './provider';
 import { categoriesForProduct } from '../categories/db';
 import { getSetting } from '../settings/db';
+import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
 
 export type { SearchProvider, SearchResult } from './provider';
 
@@ -97,11 +98,12 @@ export async function storeRelatedIds(productId: number, limit = 4): Promise<voi
 export async function getRelatedStored(
   product: Pick<Product, 'id' | 'related_ids'>,
   limit = 4,
+  locale: Locale = DEFAULT_LOCALE,
 ): Promise<Product[] | null> {
   const ids = parseRelatedIds(product.related_ids);
   if (ids === null) return null; // never computed → caller decides to backfill
   if (ids.length === 0) return [];
-  const found = await getProductsByIds(env.DB, ids.slice(0, limit));
+  const found = await getProductsByIds(env.DB, ids.slice(0, limit), locale);
   // Preserve similarity order; getProductsByIds returns rows in id order.
   const byId = new Map(found.map((p) => [p.id, p]));
   return ids.map((id) => byId.get(id)).filter((p): p is Product => p !== undefined);

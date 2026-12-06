@@ -139,6 +139,7 @@ export const POST: APIRoute = async ({ request, redirect }) => {
       targetType,
       targetId,
       label: normalizeLabel(form.get('label')),
+      labelZh: normalizeLabel(form.get('label_zh')),
     });
     if (result.ok) return saved();
 
@@ -190,7 +191,12 @@ export const POST: APIRoute = async ({ request, redirect }) => {
   }
 
   if (action === 'label') {
-    await setMenuItemLabel(env.DB, id, normalizeLabel(form.get('label')));
+    await setMenuItemLabel(
+      env.DB,
+      id,
+      normalizeLabel(form.get('label')),
+      normalizeLabel(form.get('label_zh')),
+    );
     return saved();
   }
 

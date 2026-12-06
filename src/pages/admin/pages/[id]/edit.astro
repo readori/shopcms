@@ -255,6 +255,47 @@ const tools = [
       </span>
     </label>
 
+    {/* Chinese version shown on /zh/pages/<slug>. Optional: blank falls back to
+        the English title/body. The body is Markdown, rendered by the same
+        server renderer as the storefront (the preview button posts to the
+        same endpoint the English preview uses — no client-side parser). */}
+    <fieldset class="mt-6 space-y-4 rounded-md border border-line p-4" data-zh-fieldset>
+      <legend class="px-2 text-sm font-medium">中文 / Chinese</legend>
+      <label class="block text-xs uppercase tracking-widest text-gray-400">
+        Chinese title (optional)
+        <input
+          type="text"
+          name="title_zh"
+          lang="zh-Hans"
+          value={page.title_zh ?? ''}
+          maxlength="120"
+          class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+        />
+      </label>
+      <label class="block text-xs uppercase tracking-widest text-gray-400">
+        Chinese body, Markdown (optional)
+        <textarea
+          name="body_zh"
+          data-zh-editor
+          rows="12"
+          lang="zh-Hans"
+          class="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 font-mono text-sm normal-case leading-relaxed tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+          >{page.body_zh ?? ''}</textarea
+        >
+      </label>
+      <div class="flex items-center gap-3">
+        <button
+          type="button"
+          data-zh-preview-button
+          class="rounded-md border border-line px-3 py-1.5 text-xs font-medium hover:border-brand hover:text-brand"
+        >
+          Preview Chinese body
+        </button>
+        <span data-zh-preview-status class="text-xs text-gray-400"></span>
+      </div>
+      <div data-zh-preview class="overflow-x-auto" hidden></div>
+    </fieldset>
+
     <div class="mt-6 flex flex-wrap items-center gap-4">
       <label class="flex items-center gap-2 text-sm text-gray-700">
         <input type="checkbox" name="published" checked={page.published !== 0} class="rounded" />
@@ -273,6 +314,35 @@ const tools = [
     </div>
   </form>
 </AdminLayout>
+
+<script>
+  // Chinese-body preview: posts to the same server-side renderer as the
+  // English preview and storefront (invariant 11 — no client Markdown parser).
+  {
+    const zhForm = document.querySelector<HTMLFormElement>('[data-page-form]');
+    const zhEditor = zhForm?.querySelector<HTMLTextAreaElement>('[data-zh-editor]');
+    const zhOut = zhForm?.querySelector<HTMLElement>('[data-zh-preview]');
+    const zhStatus = zhForm?.querySelector<HTMLElement>('[data-zh-preview-status]');
+    zhForm?.querySelector('[data-zh-preview-button]')?.addEventListener('click', async () => {
+      if (!zhEditor || !zhOut || !zhStatus) return;
+      const layoutSelect = zhForm.querySelector('[data-layout-select]') as HTMLSelectElement | null;
+      const layout = layoutSelect?.value ?? '';
+      const body = new FormData();
+      body.append('body_markdown', zhEditor.value);
+      body.append('layout', layout);
+      zhStatus.textContent = 'Rendering…';
+      try {
+        const res = await fetch('/api/admin/pages/preview', { method: 'POST', body });
+        if (!res.ok) throw new Error('Preview failed.');
+        zhOut.innerHTML = await res.text();
+        zhOut.hidden = false;
+        zhStatus.textContent = '';
+      } catch (err) {
+        zhStatus.textContent = err instanceof Error ? err.message : 'Preview failed.';
+      }
+    });
+  }
+</script>
 
 <script>
   const form = document.querySelector<HTMLFormElement>('[data-page-form]');

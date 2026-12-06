@@ -29,7 +29,7 @@ import { t } from '../../features/i18n/t';
 const locale = getLocale(Astro.locals);
 
 const { slug } = Astro.params;
-const category = slug ? await getCategoryBySlug(env.DB, slug) : null;
+const category = slug ? await getCategoryBySlug(env.DB, slug, locale) : null;
 
 if (!category) {
   // Branded 404 (404.astro sets the status) rather than bare text. A page-level
@@ -46,8 +46,8 @@ const order = orderByClause(sort, dir);
 
 const PAGE_SIZE = 24;
 const [trail, categories, total] = await Promise.all([
-  ancestors(env.DB, category.id),
-  listCategories(env.DB),
+  ancestors(env.DB, category.id, locale),
+  listCategories(env.DB, locale),
   countProductsInCategory(env.DB, category.id),
 ]);
 const subcats = childrenOf(categories, category.id);
@@ -57,7 +57,7 @@ const { page, offset, totalPages } = paginate(
   PAGE_SIZE,
   MAX_PUBLIC_PAGE,
 );
-const products = await productsInCategory(env.DB, category.id, PAGE_SIZE, offset, order);
+const products = await productsInCategory(env.DB, category.id, PAGE_SIZE, offset, order, locale);
 addCacheTags(Astro.response.headers, productCacheTags(products.map((product) => product.public_id)));
 // Presentation models are built here, where the store's image settings are
 // known; only the first card is the LCP image.

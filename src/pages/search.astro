@@ -2,6 +2,7 @@
 import { env } from 'cloudflare:workers';
 import Layout from '../layouts/Layout.astro';
 import { getSearchProvider } from '../features/search';
+import { localizeProducts } from '../features/i18n/content';
 import { productsInSharedCategories } from '../features/categories/db';
 import ProductCard from '#theme/ProductCard.astro';
 import { buildProductCard } from '../features/storefront/productCard';
@@ -30,7 +31,9 @@ const pageInfo = paginate(Astro.url.searchParams, result.total, PAGE_SIZE, MAX_P
 if (q && pageInfo.offset !== requestedOffset) {
   result = await provider.search(q, { limit: PAGE_SIZE, offset: pageInfo.offset });
 }
-const { products, total, correctedTo: suggestion } = result;
+const { total, correctedTo: suggestion } = result;
+// Providers return English rows; overlay the zh names for display.
+const products = localizeProducts(result.products, locale);
 const { page, totalPages } = pageInfo;
 const hrefFor = (p: number) =>
   queryHref('/search', { q, page: p > 1 ? p : undefined });
@@ -47,6 +50,7 @@ const fillers =
         env.DB,
         products.map((p) => p.id),
         TARGET - products.length,
+        locale,
       )
     : [];
 addCacheTags(
