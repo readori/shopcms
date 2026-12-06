@@ -38,5 +38,14 @@ This project's Baseline target is Baseline 2024.
 
 ## 部署
 
-推送到 `main` 后 `.github/workflows/deploy.yml` 先跑校验，再执行 D1 远程迁移并部署 Worker。需要仓库 Secrets：
-`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`，以及 Variables：`CF_WORKER_NAME`、`CF_D1_NAME`、`CF_D1_ID`、`CF_R2_BUCKET`、`CF_R2_FILES_BUCKET`。这些必须配在**仓库级**（Settings → Secrets and variables → Actions），不是 `production` 环境级；未配置时部署作业自动跳过。手动触发只对 `main` 生效。生产 `wrangler.jsonc` 由 `wrangler.template.jsonc` 渲染，部署相关的绑定/变量改动要写进模板。
+一键部署，完整步骤见 `docs/DEPLOY.md`。推送到 `main`（或手动 Run workflow，仅对 `main` 生效）后，`.github/workflows/deploy.yml` 依次执行：
+1. 校验（无凭据）。
+2. `scripts/ci-provision.sh`：按名称查找或创建 D1/R2，并从 `wrangler.template.jsonc` 渲染生产 `wrangler.jsonc`。
+3. D1 远程迁移。
+4. `scripts/ci-seed-admin.mjs`：写入管理员密码哈希，`ON CONFLICT DO NOTHING`。
+5. 部署。
+6. 首次运行时生成 `AUTH_SECRET`/`SECRETS_KEK`，之后**永不轮换**，因为轮换 KEK 会让加密保存的支付密钥失效。
+
+- 仓库级 Secrets：必填 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`；强烈建议 `QIWU_ADMIN_PASSWORD`（≥12 位，否则 `/admin/setup` 上线即开放）。缺必填项时部署作业自动跳过。
+- 可选 Variables：`CF_WORKER_NAME`、`CF_D1_NAME`、`CF_R2_BUCKET`、`CF_R2_FILES_BUCKET`、`CF_STORE_NAME`、`CF_TIME_ZONE`、`CF_D1_LOCATION`。改名会创建新资源。
+- 部署相关的绑定/变量改动写进 `wrangler.template.jsonc`。

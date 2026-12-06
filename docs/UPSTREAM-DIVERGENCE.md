@@ -36,3 +36,5 @@
 | `scripts/check-themes.mjs`（返工 1） | 模板可导入的 i18n 文件改为显式清单（t、locales、href、messages/*） | 收窄边界，`request.ts` 等不对模板开放 |
 | `src/pages/{products/[slug],categories/[slug],order/[token],pay/[publicId]}.astro` | 未找到时改写到 `${localePrefix}/404`（代替纯文本 `Not found`） | 品牌化、可本地化的 404（有 lang/title，axe 合规）；状态码仍为 404 |
 | `src/pages/404.astro` | 两个链接加 `inline-flex min-h-12 items-center` | 可点击盒 ≥ 48px（V1-SPEC §3） |
+| `.github/workflows/deploy.yml` | 重写为一键部署：只需 2 个 Secrets；自动查找或创建 D1/R2；迁移先于部署；可选 `QIWU_ADMIN_PASSWORD` 预置管理员密码；首次运行生成 `AUTH_SECRET`/`SECRETS_KEK`（已存在则保留）；Summary 输出店面地址 | 用户要求「一键部署」；上游需要手工建资源并填 `CF_D1_ID`，且上线时 `/admin/setup` 处于开放窗口 |
+| `scripts/ci-provision.sh`、`scripts/ci-seed-admin.mjs` | 新增：资源幂等创建与模板渲染；用应用自身的 `hashPassword()` 生成种子 SQL | 同上；只在 CI 中运行，不影响运行时 |

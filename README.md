@@ -1,5 +1,7 @@
 # minshop
 
+> **栖物 QIWU（本仓库）一键部署：见 [docs/DEPLOY.md](docs/DEPLOY.md)。** 配好 2 个 GitHub Secrets 后，合并到 `main` 就会自动上线。
+
 [![Verify](https://github.com/ddyy/minshop/actions/workflows/verify.yml/badge.svg)](https://github.com/ddyy/minshop/actions/workflows/verify.yml)
 [![npm](https://img.shields.io/npm/v/create-minshop?label=create-minshop)](https://www.npmjs.com/package/create-minshop)
 [![npm downloads](https://img.shields.io/npm/dm/create-minshop)](https://www.npmjs.com/package/create-minshop)
