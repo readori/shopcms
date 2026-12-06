@@ -5,7 +5,7 @@
 | 文件 | 改了什么 | 为什么 |
 | --- | --- | --- |
 | `.github/workflows/publish-create-minshop.yml` | 删除 | 上游发布 npm 脚手架用，本店不需要 |
-| `.github/workflows/deploy.yml` | 新增 | 推送 main 自动校验、迁移、部署 |
+| `.github/workflows/deploy.yml` | 新增 | 手动运行：校验、迁移、部署（仅 main） |
 | `theme.config.json` | `default` → `qiwu` | 选中本店主题 |
 | `package.json` / `package-lock.json` | 新增依赖 `lxgw-wenkai-webfont@1.7.0` | 霞鹜文楷自托管（V1-SPEC §5） |
 | `public/licenses/LXGW-WenKai-OFL.txt` | 新增 | OFL 要求随字体分发许可证 |
@@ -119,3 +119,4 @@
 | `src/features/payments/secretValidation.ts`、`src/pages/admin/settings.astro`、`src/features/payments/admin/PaymentRails.astro` | 保存时真正 `importKey` 校验 RSA 密钥并明确拒绝证书；支付宝/微信 Mode 增加默认「未启用」选项，保存卡片不再悄悄启用；切换 Mode 的警告与保存提示 | 审查：避免首位顾客付款时才发现密钥不可用，避免未选择的通道被误启用 |
 | `src/features/payments/checkout/WeChatPay.astro` | 「返回购物车」链接显式加语言前缀 | 不依赖 HTMLRewriter 的隐式改写 |
 | `src/features/i18n/messages/en.ts`、`zh.ts` | 新增 `checkout.err.methodUnavailable`、`pay.paypal.expired/declined`、`order.stillConfirmingTitle/Body`、`order.checkAgain` | 上述新提示，中英文齐备 |
+| `.github/workflows/verify.yml`、`.github/workflows/deploy.yml` | 触发方式改为只有 `workflow_dispatch`：推送、合并、PR 都不再自动运行，校验与部署都由店主手动启动（deploy 仍只对 `main` 生效） | 用户要求「不要合并就自动执行 CI，所有执行都由用户手动执行」；店主的 CI 统一在 `readori/test-env-setup` 中手动运行，本仓库的工作流保留给开源用户 |

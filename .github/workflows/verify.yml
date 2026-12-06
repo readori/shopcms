@@ -1,10 +1,9 @@
 name: Verify
 
+# Manual only: Actions → Verify → Run workflow (pick the branch). Nothing runs
+# by itself on push, merge or pull request — the owner starts every run.
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

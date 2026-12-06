@@ -38,7 +38,7 @@ This project's Baseline target is Baseline 2024.
 
 ## 部署
 
-一键部署，完整步骤见 `docs/DEPLOY.md`。推送到 `main`（或手动 Run workflow，仅对 `main` 生效）后，`.github/workflows/deploy.yml` 依次执行：
+一键部署，完整步骤见 `docs/DEPLOY.md`。所有工作流都**只能手动触发**（`workflow_dispatch`），推送、合并、PR 都不会自动运行。在 Actions 手动 Run workflow（仅对 `main` 生效）后，`.github/workflows/deploy.yml` 依次执行：
 1. 校验（无凭据）。
 2. `scripts/ci-provision.sh`：按名称查找或创建 D1/R2，并从 `wrangler.template.jsonc` 渲染生产 `wrangler.jsonc`。
 3. D1 远程迁移。
@@ -49,3 +49,4 @@ This project's Baseline target is Baseline 2024.
 - 仓库级 Secrets：必填 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`；强烈建议 `QIWU_ADMIN_PASSWORD`（≥12 位，否则 `/admin/setup` 上线即开放）。缺必填项时部署作业自动跳过。
 - 可选 Variables：`CF_WORKER_NAME`、`CF_D1_NAME`、`CF_R2_BUCKET`、`CF_R2_FILES_BUCKET`、`CF_STORE_NAME`、`CF_TIME_ZONE`、`CF_D1_LOCATION`。改名会创建新资源。
 - 部署相关的绑定/变量改动写进 `wrangler.template.jsonc`。
+- **集中 CI**：店主的 CI 与部署统一在公开仓库 `readori/test-env-setup` 中手动运行：`shopcms-ci.yml`（校验与主题矩阵）和 `shopcms-deploy.yml`（只部署 `main` 上的提交）。本仓库的 `verify.yml`/`deploy.yml` 保留，给开源用户自己使用。两边逻辑要同步：改了校验或部署步骤，两处都要改。

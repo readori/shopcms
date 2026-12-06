@@ -1,6 +1,6 @@
 # 一键部署（栖物 QIWU）
 
-部署由 `.github/workflows/deploy.yml` 完成。配置一次，之后每次合并到 `main` 都会自动校验并上线。
+部署由 `.github/workflows/deploy.yml` 完成。配置一次，之后每次需要上线时手动点一次运行即可。工作流**不会**在推送或合并时自动运行，校验（Verify）也一样，都由你手动触发。
 D1 数据库、R2 存储桶和 Worker 密钥都由工作流自动创建，不需要手动建资源，也不需要填 ID。
 
 ## 一次性准备（约 5 分钟）
@@ -22,7 +22,8 @@ D1 数据库、R2 存储桶和 Worker 密钥都由工作流自动创建，不需
 
 ## 部署
 
-- **合并 PR 到 `main`**，或在 **Actions → Deploy → Run workflow** 手动运行。
+- 在 **Actions → Deploy → Run workflow** 选择 `main` 后运行（只有 `main` 会上线；合并 PR 本身不会触发部署）。
+- 只想跑校验时：**Actions → Verify → Run workflow**，可以选任意分支。
 - 工作流依次执行：
   1. 完整校验（`npm run verify`）。
   2. 创建或复用 D1 与 R2。
