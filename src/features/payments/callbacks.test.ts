@@ -230,3 +230,72 @@ describe('rails without a callback format keep their old behaviour', () => {
     expect(h.recorded).toHaveLength(1);
   });
 });
+
+describe('refund and dispute events through the callback mapping', () => {
+  const dispute = (type: string): WebhookResult => ({
+    type,
+    disputeSync: { provider: 'paypal', providerDisputeId: 'PP-D-1', eventId: 'WH-1' } as never,
+  });
+  const refundEv: WebhookResult = {
+    type: 'PAYMENT.CAPTURE.REFUNDED',
+    refundSync: { eventId: 'WH-2', providerPaymentId: 'CAP1', cumulativeRefundedCents: 100, currency: 'usd' },
+  };
+
+  it('PayPal: a verified dispute event is handed to record and acknowledged', async () => {
+    const h = harness(async () => dispute('CUSTOMER.DISPUTE.CREATED'));
+    const res = await h.run('paypal');
+    expect(res.status).toBe(200);
+    expect(h.recorded[0].disputeSync?.providerDisputeId).toBe('PP-D-1');
+  });
+
+  it('an unmatched dispute (record keeps it and resolves) is acknowledged, never retried', async () => {
+    let kept = 0;
+    const h = harness(async () => dispute('CUSTOMER.DISPUTE.UPDATED'), {
+      record: async () => void kept++,
+    });
+    expect((await h.run('paypal')).status).toBe(200);
+    expect(kept).toBe(1);
+  });
+
+  it.each(['paypal', 'stripe'])('%s: a persist failure answers 5xx so the provider retries', async (method) => {
+    const h = harness(async () => dispute('x'), {
+      record: async () => {
+        throw new Error('D1 down');
+      },
+    });
+    expect((await h.run(method)).status).toBe(500);
+    expect(errors.join('\n')).not.toContain('PP-D-1');
+  });
+
+  it('PayPal: a refund event whose re-query is not settled answers non-success', async () => {
+    const h = harness(async () => ({ type: 'paypal.refund.pending', retry: true }));
+    expect((await h.run('paypal')).status).toBe(500);
+    expect(h.recorded).toHaveLength(0);
+  });
+
+  it('PayPal: a refund currency mismatch is acked but logged loudly', async () => {
+    const h = harness(async () => ({ type: 'paypal.refund.mismatch' }));
+    expect((await h.run('paypal')).status).toBe(200);
+    expect(errors.join('\n')).toContain('webhook_amount_mismatch');
+  });
+
+  it('PayPal: refund + persist ok is acked; forged signature is a bare 401', async () => {
+    const ok = harness(async () => refundEv);
+    expect((await ok.run('paypal')).status).toBe(200);
+    expect(ok.recorded[0].refundSync?.cumulativeRefundedCents).toBe(100);
+    const forged = harness(async () => {
+      throw new Error('PayPal webhook signature is not valid.');
+    });
+    const res = await forged.run('paypal');
+    expect(res.status).toBe(401);
+    expect(await res.text()).toBe('fail');
+    expect(forged.recorded).toHaveLength(0);
+  });
+
+  it('Stripe: a dispute event is recorded and acknowledged', async () => {
+    const h = harness(async () => dispute('charge.dispute.created'));
+    const res = await h.run('stripe');
+    expect(res.status).toBe(200);
+    expect(h.recorded).toHaveLength(1);
+  });
+});

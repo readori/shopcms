@@ -1084,7 +1084,9 @@ const sections = [
           <p class="text-xs text-gray-400">
             Webhook URL: <code>{Astro.url.origin}/api/webhook/stripe</code> — events
             <code>checkout.session.completed</code>, <code>checkout.session.async_payment_succeeded</code>,
-            <code>charge.refunded</code>. Alipay and WeChat Pay in Stripe mode use this same webhook.
+            <code>charge.refunded</code>, <code>charge.dispute.created</code>, <code>charge.dispute.updated</code>,
+            <code>charge.dispute.closed</code>, <code>charge.dispute.funds_withdrawn</code>,
+            <code>charge.dispute.funds_reinstated</code>. Alipay and WeChat Pay in Stripe mode use this same webhook.
           </p>
           {vault && (
             <button type="submit" class="mt-1 rounded-md bg-brand px-4 py-2 text-xs font-medium uppercase tracking-wider text-white hover:bg-brand-hover">

@@ -16,6 +16,10 @@ import {
 import {
   ACTIONABLE_EVENTS,
   CAPTURE_DECLINE_ISSUES,
+  REFUND_EVENTS,
+  captureAmountMinor,
+  captureIdFromEvent,
+  computePayPalRefundTotal,
   approvalUrl,
   buildCreateOrderBody,
   buildVerifyWebhookBody,
@@ -23,8 +27,14 @@ import {
   eventOrderId,
   parseEvent,
   readWebhookHeaders,
+  type PayPalEvent,
 } from './paypal/api';
 import { PayPalHttpError, type PayPalClient } from './paypal/client';
+import {
+  PAYPAL_DISPUTE_EVENTS,
+  paypalDisputeInput,
+  paypalReversalDisputeInput,
+} from '../disputes/normalize';
 import {
   checkoutTotals,
   expiryIso,
@@ -104,6 +114,84 @@ export function createPayPalProvider(
     };
   }
 
+  /**
+   * PAYMENT.CAPTURE.REFUNDED / REVERSED, after the signature has passed. The event
+   * names a refund; PayPal is asked for the order's real refund list so the total
+   * is absolute and replay-safe, exactly like Stripe's `amount_refunded`.
+   */
+  async function confirmRefund(event: PayPalEvent): Promise<WebhookResult> {
+    const type = event.event_type ?? 'paypal.refund';
+    const captureId = captureIdFromEvent(event);
+    if (!captureId) return { type: 'paypal.unknown' };
+    try {
+      let orderId = eventOrderId(event);
+      if (!orderId) {
+        orderId = (await client.getCapture(captureId)).supplementary_data?.related_ids?.order_id ?? null;
+      }
+      if (!orderId) return { type: 'paypal.unknown' };
+      const order = await client.getOrder(orderId);
+      const eventId = event.id ?? `${type}:${event.resource?.id ?? captureId}`;
+
+      if (type === 'PAYMENT.CAPTURE.REVERSED') {
+        const captured = captureAmountMinor(order, captureId);
+        if (!captured) return { type: 'paypal.refund.mismatch' };
+        const at = Date.parse(event.create_time ?? '');
+        return {
+          type,
+          refundSync: {
+            eventId,
+            providerPaymentId: captureId,
+            providerChargeId: null,
+            // A reversal takes the whole capture back.
+            cumulativeRefundedCents: captured.cents,
+            currency: captured.currency.toLowerCase(),
+          },
+          disputeSync: paypalReversalDisputeInput({
+            eventId,
+            eventAt: Number.isFinite(at) ? Math.floor(at / 1000) : Math.floor(Date.now() / 1000),
+            captureId,
+            amountCents: captured.cents,
+            currency: captured.currency,
+          }),
+        };
+      }
+
+      const total = computePayPalRefundTotal(order);
+      if (!total.ok) return { type: 'paypal.refund.mismatch' };
+      // The event says a refund completed but PayPal's list does not show it yet:
+      // answer non-2xx so the redelivery sees the settled state.
+      if (total.cents <= 0) return { type: 'paypal.refund.pending', retry: true };
+      return {
+        type,
+        refundSync: {
+          eventId,
+          providerPaymentId: captureId,
+          providerChargeId: null,
+          cumulativeRefundedCents: total.cents,
+          currency: total.currency.toLowerCase(),
+        },
+      };
+    } catch (err) {
+      if (err instanceof PayPalHttpError && err.status === 404) return { type: 'paypal.unknown' };
+      return { type: 'paypal.retry', retry: true };
+    }
+  }
+
+  /** CUSTOMER.DISPUTE.*: the body is a nudge, the dispute is re-read from PayPal. */
+  async function confirmDispute(event: PayPalEvent): Promise<WebhookResult> {
+    const disputeId = event.resource?.dispute_id ?? event.resource?.id;
+    if (!disputeId) return { type: 'paypal.unknown' };
+    try {
+      const dispute = await client.getDispute(disputeId);
+      const disputeSync = paypalDisputeInput(dispute, event);
+      if (!disputeSync) return { type: 'paypal.unknown' };
+      return { type: event.event_type ?? 'paypal.dispute', disputeSync };
+    } catch (err) {
+      if (err instanceof PayPalHttpError && err.status === 404) return { type: 'paypal.unknown' };
+      return { type: 'paypal.retry', retry: true };
+    }
+  }
+
   return {
     async createCheckout(params: CreateCheckoutParams): Promise<CheckoutResult> {
       const t = checkoutTotals(params);
@@ -152,6 +240,8 @@ export function createPayPalProvider(
         throw new Error('PayPal webhook signature is not valid.');
       }
       // Authentic, but still only a nudge: PayPal is asked again for the truth.
+      if (REFUND_EVENTS.has(event.event_type)) return confirmRefund(event);
+      if (PAYPAL_DISPUTE_EVENTS.has(event.event_type)) return confirmDispute(event);
       const orderId = eventOrderId(event);
       if (!orderId) return { type: 'paypal.unknown' };
       let confirmed: WebhookResult;
@@ -173,6 +263,15 @@ export function createPayPalProvider(
     },
 
     confirmPayment,
+
+    /**
+     * Orders whose capture id was never stored can still be found: the capture
+     * knows its order, and the order id is what `provider_session_id` holds.
+     */
+    async findSessionIdForPayment(providerPaymentId: string): Promise<string | null> {
+      const cap = await client.getCapture(providerPaymentId);
+      return cap.supplementary_data?.related_ids?.order_id ?? null;
+    },
 
     /** `providerSessionId` is the PayPal order id; its COMPLETED capture is what gets refunded. */
     async refund(providerSessionId: string): Promise<void> {

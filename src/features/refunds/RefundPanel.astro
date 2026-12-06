@@ -19,8 +19,10 @@ const method = order.payment_method;
 // Which controls make sense depends on what the rail can actually do, not on
 // what minshop would like it to do. Only Stripe can be refunded through an API;
 // everything else is money the merchant moved themselves and is telling us about.
+// PayPal joined once its refund webhooks synced back: the button and the
+// PAYMENT.CAPTURE.REFUNDED that follows both set the same absolute total.
 const canRefundViaProvider =
-  (method === 'stripe' || method == null) &&
+  (method === 'stripe' || method === 'paypal' || method == null) &&
   !!order.provider_session_id &&
   remaining > 0 &&
   order.external_refunded_cents === 0;
@@ -42,6 +44,8 @@ const REVIEW_COPY: Record<string, string> = {
     'A refund arrived in a different currency than this order was charged in. The totals were left untouched.',
   exceeds_order_total:
     'The provider’s refund total plus what was recorded here is more than the order total.',
+  dispute_funds_reinstated:
+    'The provider returned funds from a dispute that had already been counted as a refund. The refunded total was not lowered; correct it by hand if needed.',
 };
 
 const KIND_LABEL: Record<string, string> = {

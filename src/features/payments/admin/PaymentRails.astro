@@ -65,7 +65,10 @@ const direct = (mode: string | null) => mode === 'direct';
     </label>
     <p class="text-xs text-gray-400">
       In developer.paypal.com → your app → Webhooks, add this URL with the events
-      <code>PAYMENT.CAPTURE.COMPLETED</code> and <code>CHECKOUT.ORDER.APPROVED</code>, then paste the
+      <code>PAYMENT.CAPTURE.COMPLETED</code>, <code>CHECKOUT.ORDER.APPROVED</code>, and, to sync refunds and
+      disputes, <code>PAYMENT.CAPTURE.REFUNDED</code>, <code>PAYMENT.CAPTURE.REVERSED</code>,
+      <code>CUSTOMER.DISPUTE.CREATED</code>, <code>CUSTOMER.DISPUTE.UPDATED</code> and
+      <code>CUSTOMER.DISPUTE.RESOLVED</code>, then paste the
       Webhook ID above. Without it PayPal still works, but an approved order whose buyer closed the tab
       before returning is only captured and recorded by the webhook.
     </p>

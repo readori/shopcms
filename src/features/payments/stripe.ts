@@ -7,6 +7,7 @@ import type {
 } from './provider';
 import { STRIPE_CHECKOUT_TTL_SECONDS } from './provider';
 import { stripeAllowedCountries } from './stripeCountries.ts';
+import { stripeDisputeInput } from '../disputes/normalize';
 
 /**
  * The delivery mode a chosen Stripe rate encodes. Session creation stamps every
@@ -331,6 +332,12 @@ export function createStripeProvider(
           },
         };
       }
+
+      // Disputes (chargebacks). The event's dispute object is Stripe's own signed
+      // statement, so no re-query is needed. Money movement comes as separate
+      // funds_withdrawn / funds_reinstated events, carried as a flag.
+      const disputeSync = stripeDisputeInput(event as never);
+      if (disputeSync) return { type: event.type, disputeSync };
 
       return { type: event.type };
     },

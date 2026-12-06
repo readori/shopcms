@@ -147,7 +147,17 @@ export async function handleProviderWebhook(input: CallbackInput): Promise<Respo
   }
 
   if (!callbackRail) {
-    await input.record(result, method);
+    try {
+      await input.record(result, method);
+    } catch (err) {
+      // Refund/dispute persistence failed after a verified event: 5xx so the
+      // provider retries (every write is idempotent). Anything that WAS persisted
+      // but could not be correlated is acked below, never retried forever.
+      console.error(
+        JSON.stringify({ event: 'webhook_record_failed', rail: method, type: result.type, message: (err as Error).message }),
+      );
+      return new Response('Webhook processing failed', { status: 500 });
+    }
     return new Response('ok', { status: 200 });
   }
 
@@ -163,6 +173,8 @@ export async function handleProviderWebhook(input: CallbackInput): Promise<Respo
     console.error(JSON.stringify({ event: 'webhook_amount_mismatch', rail: method }));
   }
   try {
+    // Includes refund and dispute events (result.refundSync / result.disputeSync):
+    // persisted first, correlated after; an unmatched dispute is kept and acked.
     await input.record(result, method);
   } catch (err) {
     // Settlement failed AFTER a verified notification: answer non-2xx so the

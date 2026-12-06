@@ -13,6 +13,8 @@ export interface OrderFilters {
   method: string | null;
   /** Only orders still needing refund reconciliation. */
   review: boolean;
+  /** Only orders with a provider dispute / chargeback on record. */
+  disputed: boolean;
 }
 
 export type OrderStatusFilter = 'paid' | 'partially_refunded' | 'refunded' | 'pending';
@@ -50,6 +52,11 @@ export const ORDER_METHOD_OPTIONS: { value: string; label: string }[] = [
   { value: 'demo', label: 'Demo' },
 ];
 
+/** The single option of the "Disputes" select (`?dispute=disputed`). */
+export const ORDER_DISPUTE_OPTIONS: { value: string; label: string }[] = [
+  { value: 'disputed', label: 'Disputed' },
+];
+
 const isStatus = (v: string | null): v is OrderStatusFilter =>
   v !== null && Object.prototype.hasOwnProperty.call(STATUS, v);
 
@@ -63,12 +70,13 @@ export function parseOrderFilters(params: URLSearchParams): OrderFilters {
       fulfillment === 'fulfilled' || fulfillment === 'unfulfilled' ? fulfillment : null,
     method: ORDER_METHOD_OPTIONS.some((o) => o.value === method) ? method : null,
     review: params.get('review') === '1',
+    disputed: params.get('dispute') === 'disputed',
   };
 }
 
 /** True when any filter is narrowing the list (drives the "clear" affordance). */
 export function hasOrderFilters(f: OrderFilters): boolean {
-  return f.status !== null || f.fulfillment !== null || f.method !== null || f.review;
+  return f.status !== null || f.fulfillment !== null || f.method !== null || f.review || f.disputed;
 }
 
 /** The filters as query params, for building sort/pagination links that keep them. */
@@ -78,6 +86,7 @@ export function orderFilterParams(f: OrderFilters): Record<string, string | unde
     fulfillment: f.fulfillment ?? undefined,
     method: f.method ?? undefined,
     review: f.review ? '1' : undefined,
+    dispute: f.disputed ? 'disputed' : undefined,
   };
 }
 
@@ -101,6 +110,9 @@ export function orderFilterClause(f: OrderFilters): { where: string; params: str
     params.push(f.method);
   }
   if (f.review) parts.push('refund_review_reason IS NOT NULL AND refund_reviewed_at IS NULL');
+
+  // order_disputes.order_id is NULL for disputes not yet matched to an order.
+  if (f.disputed) parts.push('EXISTS (SELECT 1 FROM order_disputes d WHERE d.order_id = orders.id)');
 
   return {
     where: parts.length ? `WHERE ${parts.join(' AND ')}` : '',

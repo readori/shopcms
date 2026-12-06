@@ -1,4 +1,11 @@
 import { PAYPAL_BASES, type PayPalMode, type PayPalOrder } from './api';
+import type { PayPalDispute } from '../../disputes/normalize';
+
+export interface PayPalCaptureDetail {
+  id?: string;
+  status?: string;
+  supplementary_data?: { related_ids?: { order_id?: string } };
+}
 
 /**
  * PayPal REST client on plain `fetch` (no SDK): OAuth client-credentials token,
@@ -124,6 +131,16 @@ export function createPayPalClient(cfg: PayPalConfig, fetchImpl: typeof fetch = 
         }
         throw err;
       }
+    },
+
+    /** A capture (for the order id it belongs to: `supplementary_data.related_ids`). */
+    getCapture(captureId: string): Promise<PayPalCaptureDetail> {
+      return call<PayPalCaptureDetail>('GET', `/v2/payments/captures/${encodeURIComponent(captureId)}`);
+    },
+
+    /** The authoritative state of a dispute — a webhook body is only a nudge. */
+    getDispute(disputeId: string): Promise<PayPalDispute> {
+      return call<PayPalDispute>('GET', `/v1/customer/disputes/${encodeURIComponent(disputeId)}`);
     },
 
     /** Full refund of a capture (no amount in the body = refund everything captured). */

@@ -16,12 +16,13 @@ describe('parseOrderFilters', () => {
       fulfillment: 'fulfilled',
       method: 'lightning',
       review: true,
+      disputed: false,
     });
   });
 
   it('drops values that are not on the whitelist', () => {
     const f = parse('status=bogus&fulfillment=maybe&method=bitcoin&review=yes');
-    expect(f).toEqual({ status: null, fulfillment: null, method: null, review: false });
+    expect(f).toEqual({ status: null, fulfillment: null, method: null, review: false, disputed: false });
   });
 
   it('is empty with no params', () => {
@@ -84,6 +85,18 @@ describe('orderFilterClause', () => {
       fulfillment: undefined,
       method: 'demo',
       review: '1',
+      dispute: undefined,
     });
+  });
+
+  it('filters to disputed orders via a whitelisted EXISTS, no user text in SQL', () => {
+    const f = parse('dispute=disputed');
+    expect(f.disputed).toBe(true);
+    const { where, params } = orderFilterClause(f);
+    expect(where).toContain('order_disputes');
+    expect(params).toEqual([]);
+    expect(parse('dispute=x%27%20OR%201=1').disputed).toBe(false);
+    expect(orderFilterParams(f).dispute).toBe('disputed');
+    expect(hasOrderFilters(f)).toBe(true);
   });
 });

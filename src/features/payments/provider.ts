@@ -116,6 +116,8 @@ export interface WebhookResult {
   order?: PaidOrderInput;
   /** Present only when the event reports a refund made at the provider. */
   refundSync?: RefundSyncInput;
+  /** Present only when the event reports a dispute / chargeback state change. */
+  disputeSync?: DisputeSyncInput;
   /**
    * An AUTHENTIC notification that reports a final paid status, but whose
    * confirming query did not say paid (or failed). The webhook route must answer
@@ -139,6 +141,34 @@ export interface RefundSyncInput {
   providerChargeId?: string | null;
   cumulativeRefundedCents: number;
   currency: string | null;
+}
+
+export type DisputeStatus = 'open' | 'won' | 'lost' | 'closed';
+
+/**
+ * A provider's current view of one dispute, normalised from a verified event.
+ *
+ * `eventAt` (epoch seconds, the provider's own event/update time) is what makes
+ * the write monotonic: an older event never overwrites a newer status. The
+ * order is resolved by `providerPaymentId` (Stripe PaymentIntent, PayPal capture
+ * id) exactly like refund events.
+ */
+export interface DisputeSyncInput {
+  provider: string;
+  providerDisputeId: string;
+  eventId: string;
+  eventType: string;
+  eventAt: number;
+  status: DisputeStatus;
+  reason: string | null;
+  amountCents: number | null;
+  currency: string | null;
+  /** ISO timestamp; null when the provider gives none. */
+  evidenceDueBy: string | null;
+  providerPaymentId: string | null;
+  providerChargeId?: string | null;
+  /** true = funds taken back, false = reinstated, null = this event says nothing. */
+  fundsWithdrawn: boolean | null;
 }
 
 export interface PaymentProvider {
