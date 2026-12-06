@@ -6,7 +6,12 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
+    # 0 = no version-update PRs (the owner keeps only `main`: no bot branches or
+    # PRs). Dependency upgrades are done by hand and must pass `npm run verify`
+    # before merging — two unreviewed major bumps (TypeScript 7, Stripe 23)
+    # broke `main` on 2026-12-06. Security alerts are a repository setting and
+    # are not affected by this file.
+    open-pull-requests-limit: 0
     groups:
       # Bundle minor + patch bumps into one PR per week to cut noise; majors
       # (e.g. the Astro 5→6 / Node 22 kind of jump) still come as their own PRs
