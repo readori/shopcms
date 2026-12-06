@@ -25,6 +25,9 @@ const CALLBACK_RAILS: PaymentMethod[] = ['paypal', 'alipay', 'wechatpay'];
 // WeChat Pay's notify_url → /api/webhook/wechatpay).
 export const POST: APIRoute = async ({ request, params }) => {
   const method = params.provider as PaymentMethod;
+  // Read the body first, even for a request about to be refused: leaving a POST body
+  // unread makes the local dev proxy flake into bare 500s after a few such requests.
+  const payload = await request.text();
   const settings = await getStoreSettings(env.DB);
   if (!METHODS.includes(method) || !isMethodAvailable(method, settings)) {
     return new Response('Unknown or unconfigured payment method', { status: 404 });
@@ -38,7 +41,6 @@ export const POST: APIRoute = async ({ request, params }) => {
   }
   const callbackRail = CALLBACK_RAILS.includes(method);
 
-  const payload = await request.text();
   const origin = new URL(request.url).origin;
 
   let result;

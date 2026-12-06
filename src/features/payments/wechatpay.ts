@@ -65,7 +65,10 @@ export function createWechatPayProvider(
       const payPage = payPageUrl(params, t.publicId);
 
       // H5 needs the buyer's IP; without it (or without the approval) fall back to the QR page.
-      if (opts.h5Enabled && isMobileUserAgent(params.userAgent) && params.clientIp) {
+      // H5 cannot run inside WeChat's own browser (that needs JSAPI), so a buyer who
+      // opened the shop there gets the QR page, where long-press recognises the code.
+      const inWeChat = /MicroMessenger/i.test(params.userAgent ?? '');
+      if (opts.h5Enabled && !inWeChat && isMobileUserAgent(params.userAgent) && params.clientIp) {
         const h5Url = await client.createH5({ ...order, payerClientIp: params.clientIp });
         await createPendingPayment(
           db,

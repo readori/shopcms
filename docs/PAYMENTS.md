@@ -22,6 +22,7 @@
 - **未配置的通道不会出现在结账页**。买家点到未配置通道的链接（例如旧收藏夹）会看到「如何设置」说明页。
 - **只有付款成功才写订单**。三个新通道都遵守「通知不可信，重新查询为准」：回调、返回页、轮询都只是触发一次向服务商的查询，只有服务商回答「已支付」，且金额与币种和服务端待付款记录完全一致，才会入账。重复通知是空操作。
 - **收货地址**：PayPal、支付宝直连、微信直连无法在自己的页面收地址，所以结账前会先走站内的「地址 → 运费」步骤；Stripe 托管的通道（含 Stripe 模式的支付宝/微信）由 Stripe 页面收地址。
+- **Stripe 模式的支付宝/微信**由 Stripe 的 webhook 入账，订单的「支付方式」记为 Card（Stripe）；退款也走 Stripe。直连模式的订单分别记为 Alipay / WeChat Pay。
 - 在后台「默认通道」下拉里可以选任意可用通道作默认；每个通道有独立的启用/停用开关。
 
 ## 1. 银行卡 · Apple Pay · Google Pay（Stripe）
@@ -110,7 +111,7 @@
 
 **流程**：
 - 桌面：Native 下单（`/v3/pay/transactions/native`）拿到 `code_url`，在 `/pay/<令牌>` 页服务端渲染二维码（与闪电页同一个 `uqr`）。页面每几秒刷新一次向微信查单，零 JS 也能点「查看付款状态」手动刷新；微信返回 `SUCCESS` 后自动跳到订单页。
-- 手机浏览器：只有勾选了「H5 payment is approved」才走 H5（`/v3/pay/transactions/h5`，直接跳进微信）；没有勾选或取不到买家 IP 时，同样显示二维码，并提示截图后用微信「扫一扫 → 相册」。
+- 手机浏览器：微信内置浏览器里 H5 不可用（需要 JSAPI），一律显示二维码；其他手机浏览器只有勾选了「H5 payment is approved」才走 H5（`/v3/pay/transactions/h5`，直接跳进微信）；没有勾选或取不到买家 IP 时，同样显示二维码，并提示截图后用微信「扫一扫 → 相册」。
 - 请求签名：`WECHATPAY2-SHA256-RSA2048`。
 - 通知：校验 `Wechatpay-Signature`、`Wechatpay-Timestamp`（±5 分钟内）、`Wechatpay-Nonce`、`Wechatpay-Serial`（必须等于你填的公钥 ID），再用 APIv3 密钥做 AES-256-GCM 解密，随后用商户订单号向微信查单，确认 `SUCCESS` 且金额一致才写订单。
 - 退款：`/v3/refund/domestic/refunds`。

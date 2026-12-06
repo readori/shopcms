@@ -156,6 +156,15 @@ describe('WeChat Pay createCheckout', () => {
     expect((await off.provider.createCheckout(params({ userAgent: phone, clientIp: '203.0.113.9' }))).url).toBe(
       'https://shop.example/pay/otk_abc',
     );
+    // Inside WeChat's own browser H5 is not allowed (that needs JSAPI): QR page again.
+    const inApp = setup({ h5: true });
+    expect(
+      (
+        await inApp.provider.createCheckout(
+          params({ userAgent: `${phone} MicroMessenger/8.0.40`, clientIp: '203.0.113.9' }),
+        )
+      ).url,
+    ).toBe('https://shop.example/pay/otk_abc');
     const noIp = setup({ h5: true });
     expect((await noIp.provider.createCheckout(params({ userAgent: phone }))).url).toBe('https://shop.example/pay/otk_abc');
   });
