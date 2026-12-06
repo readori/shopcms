@@ -138,3 +138,4 @@
 | `.github/dependabot.yml` | `ignore` 掉 `typescript` 的大版本升级 | 同上；等 `@astrojs/check` 支持 TypeScript 7 后再去掉 |
 | `src/pages/search.astro`、`src/pages/categories/[slug].astro` | `ProductCard` 的 `locale` 改用展开写法 `{...{ card, index: i, locale }}` 传入 | `locale` 只是 qiwu 主题声明的可选属性；上游主题的 Props 没有它，直接写属性会让 CI 主题矩阵（default/studio/market 的 `astro check`）报类型错误 |
 | `test/storefront/i18n.test.ts` | 只在当前主题是 qiwu 时运行（`describe.skipIf`） | 翻译后的店面外框（语言切换、中文标签）是 qiwu 主题的功能；上游主题保持英文且不改动，主题矩阵不应要求它们 |
+| `.github/dependabot.yml`（再次） | `open-pull-requests-limit: 0`：不再自动开版本升级 PR 和分支 | 用户要求仓库只保留 `main`，不要多余的分支与合并请求；依赖升级改为手动进行并先过 `npm run verify` |
