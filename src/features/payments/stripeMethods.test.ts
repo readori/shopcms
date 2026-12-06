@@ -10,19 +10,19 @@ describe('stripeMethodParams', () => {
 
   it('pins card and hides Link when wallets are off', () => {
     expect(stripeMethodParams({ rail: 'card', wallets: false })).toEqual({
-      payment_method_types: ['card'],
+      allowed_payment_method_types: ['card'],
       wallet_options: { link: { display: 'never' } },
     });
   });
 
   it('restricts a session to Alipay or WeChat Pay (WeChat needs client=web)', () => {
-    expect(stripeMethodParams({ rail: 'alipay' })).toEqual({ payment_method_types: ['alipay'] });
+    expect(stripeMethodParams({ rail: 'alipay' })).toEqual({ allowed_payment_method_types: ['alipay'] });
     expect(stripeMethodParams({ rail: 'wechatpay' })).toEqual({
-      payment_method_types: ['wechat_pay'],
+      allowed_payment_method_types: ['wechat_pay'],
       payment_method_options: { wechat_pay: { client: 'web' } },
     });
     // The wallets switch only concerns the card rail.
-    expect(stripeMethodParams({ rail: 'alipay', wallets: false })).toEqual({ payment_method_types: ['alipay'] });
+    expect(stripeMethodParams({ rail: 'alipay', wallets: false })).toEqual({ allowed_payment_method_types: ['alipay'] });
   });
 });
 

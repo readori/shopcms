@@ -39,7 +39,7 @@
 
 **钱包开关**：「Show wallets on the Stripe checkout page」，默认开。
 - Apple Pay 与 Google Pay 在 Checkout 里不是单独的支付方式，只要接受 `card`，Stripe 就在**支持的设备与浏览器**上自动显示（Apple Pay 需要 Safari / 已绑卡的 Apple 设备；Google Pay 需要 Chrome / 已绑卡的 Google 账号）。托管页不需要域名验证。不支持的设备上只会看到普通银行卡表单，这是正常的。
-- 关闭开关时，会话固定为 `payment_method_types=['card']` 并通过 `wallet_options.link.display='never'` 隐藏 Link 钱包。**Stripe 的 Checkout 会话 API 没有单独关闭 Apple Pay / Google Pay 的参数**（已按所用 `stripe` 库 `22.4` / API `2026-07-29.dahlia` 的类型定义核对：`wallet_options` 里只有 `link`）。要彻底隐藏 Apple Pay / Google Pay，请在 Stripe 后台 Settings → Payment methods → Wallets 关闭。
+- 关闭开关时，会话用 `allowed_payment_method_types=['card']` 只保留银行卡 并通过 `wallet_options.link.display='never'` 隐藏 Link 钱包。**Stripe 的 Checkout 会话 API 没有单独关闭 Apple Pay / Google Pay 的参数**（已按所用 `stripe` 库 `23.2` / API `2026-11-18.endive` 的类型定义核对：`wallet_options` 里只有 `link`）。要彻底隐藏 Apple Pay / Google Pay，请在 Stripe 后台 Settings → Payment methods → Wallets 关闭。
 
 **沙箱测试**：用 `sk_test_…` 密钥和测试模式的 webhook；测试卡 `4242 4242 4242 4242`，任意未来有效期与 CVC。
 
@@ -70,7 +70,7 @@
 
 ### 3a. 通过 Stripe
 
-需要先配好第 1 节的 Stripe。会话固定为 `payment_method_types=['alipay']`，沿用现有 Stripe webhook。要求在 Stripe 后台 Settings → Payment methods 启用 Alipay，且店铺币种在 Stripe 支持的支付宝币种内（CNY、AUD、CAD、EUR、GBP、HKD、JPY、MYR、NZD、SGD、USD；清单以 Stripe 当前文档为准）。
+需要先配好第 1 节的 Stripe。会话用 `allowed_payment_method_types=['alipay']` 只保留支付宝，沿用现有 Stripe webhook。这个参数是对「后台已启用且对当前币种可用」的方式做筛选，所以后台没启用支付宝时，结账会创建失败。要求在 Stripe 后台 Settings → Payment methods 启用 Alipay，且店铺币种在 Stripe 支持的支付宝币种内（CNY、AUD、CAD、EUR、GBP、HKD、JPY、MYR、NZD、SGD、USD；清单以 Stripe 当前文档为准）。
 
 ### 3b. 直连支付宝开放平台
 
@@ -98,7 +98,7 @@
 
 ### 4a. 通过 Stripe
 
-需要先配好 Stripe，并在 Stripe 后台启用 WeChat Pay。会话固定为 `payment_method_types=['wechat_pay']`，`payment_method_options.wechat_pay.client='web'`，沿用现有 Stripe webhook。币种须在 Stripe 支持范围内（CNY、AUD、CAD、CHF、DKK、EUR、GBP、HKD、JPY、NOK、SEK、SGD、USD；以 Stripe 当前文档为准）。
+需要先配好 Stripe，并在 Stripe 后台启用 WeChat Pay。会话用 `allowed_payment_method_types=['wechat_pay']` 只保留微信支付（后台未启用时结账会创建失败），`payment_method_options.wechat_pay.client='web'`，沿用现有 Stripe webhook。币种须在 Stripe 支持范围内（CNY、AUD、CAD、CHF、DKK、EUR、GBP、HKD、JPY、NOK、SEK、SGD、USD；以 Stripe 当前文档为准）。
 
 ### 4b. 直连微信支付 APIv3
 
