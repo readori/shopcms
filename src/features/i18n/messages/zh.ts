@@ -92,8 +92,8 @@ export const zh: Record<MessageKey, string> = {
   'cart.checkout': '结账',
   'cart.viewFull': '查看完整购物车',
 
-  'pay.stripe.label': '银行卡支付',
-  'pay.stripe.hint': '支持 Visa、Mastercard、Apple Pay 等',
+  'pay.stripe.label': '银行卡 · Apple Pay · Google Pay',
+  'pay.stripe.hint': '支持 Visa、Mastercard 等；钱包在支持的设备上显示',
   'pay.stripe.setup': '设置银行卡支付',
   'pay.lightning.label': '闪电网络支付 ⚡',
   'pay.lightning.hint': '即时到账，任意闪电钱包均可',
@@ -104,6 +104,16 @@ export const zh: Record<MessageKey, string> = {
   'pay.demo.label': '演示结账',
   'pay.demo.hint': '模拟支付，会生成一张测试订单，不会扣款',
   'pay.setupDefault': '去设置',
+  'pay.paypal.label': 'PayPal',
+  'pay.paypal.hint': '使用 PayPal 账户或银行卡付款',
+  'pay.paypal.setup': '设置 PayPal',
+  'pay.paypal.notCompleted': 'PayPal 付款没有完成，没有扣款。请重试。',
+  'pay.alipay.label': '支付宝',
+  'pay.alipay.hint': '使用支付宝付款',
+  'pay.alipay.setup': '设置支付宝',
+  'pay.wechatpay.label': '微信支付',
+  'pay.wechatpay.hint': '微信扫码，或在手机上直接打开',
+  'pay.wechatpay.setup': '设置微信支付',
 
   'express.description': '快速结账。',
   'express.eyebrow': '快速结账',
@@ -118,6 +128,9 @@ export const zh: Record<MessageKey, string> = {
   'checkout.rail.lightning': '用闪电网络支付',
   'checkout.rail.opennode': '用比特币支付',
   'checkout.rail.demo': '提交演示订单',
+  'checkout.rail.paypal': '前往 PayPal',
+  'checkout.rail.alipay': '前往支付宝',
+  'checkout.rail.wechatpay': '前往微信支付',
   'checkout.demoBanner.title': '⚠️ 演示结账，并非真实支付',
   'checkout.demoBanner.pre': '不会扣款。完成后会生成一张带有',
   'checkout.demoBanner.post': '标记的真实订单，方便你体验完整流程。',
@@ -179,6 +192,30 @@ export const zh: Record<MessageKey, string> = {
   'setup.opennode.step2': '粘贴到“后台 → 设置 → 支付密钥”（OpenNode API key）。',
   'setup.opennode.step3':
     '把它的 Webhook 指向 {origin}/api/webhook/opennode，并在“设置 → 支付”中把默认渠道设为 OpenNode。',
+  'setup.paypal.title': '设置 PayPal',
+  'setup.paypal.intro': '通过 PayPal 结账接收 PayPal 余额、银行账户与银行卡付款。',
+  'setup.paypal.step1':
+    '在 developer.paypal.com → Apps & Credentials 创建一个 REST 应用，复制 Client ID 与 Secret。',
+  'setup.paypal.step2':
+    '粘贴到“后台 → 设置 → 支付 → PayPal”，选择沙箱或正式环境，点“测试连接”。',
+  'setup.paypal.step3':
+    '为 {origin}/api/webhook/paypal 添加 Webhook（事件：Payment capture completed、Checkout order approved），并粘贴它的 Webhook ID。',
+  'setup.alipay.title': '设置支付宝',
+  'setup.alipay.intro': '通过 Stripe 或自己的支付宝开放平台账户接收支付宝付款。',
+  'setup.alipay.step1':
+    '在“后台 → 设置 → 支付 → 支付宝”选择 Stripe 模式（需先设置 Stripe）或直连模式（需要 CNY 店铺）。',
+  'setup.alipay.step2':
+    '直连模式：粘贴支付宝应用 ID、应用私钥与支付宝公钥，然后点“测试连接”。',
+  'setup.alipay.step3':
+    '直连模式：把支付宝的异步通知地址设为 {origin}/api/webhook/alipay。保存后支付宝按钮自动上线。',
+  'setup.wechatpay.title': '设置微信支付',
+  'setup.wechatpay.intro': '通过 Stripe 或自己的微信支付商户号接收微信支付。',
+  'setup.wechatpay.step1':
+    '在“后台 → 设置 → 支付 → 微信支付”选择 Stripe 模式（需先设置 Stripe）或直连模式（需要 CNY 店铺）。',
+  'setup.wechatpay.step2':
+    '直连模式：粘贴商户号、AppID、证书序列号、商户私钥、APIv3 密钥，以及微信支付公钥和它的公钥 ID。',
+  'setup.wechatpay.step3':
+    '直连模式：把支付通知地址设为 {origin}/api/webhook/wechatpay。保存后微信支付按钮自动上线。',
 
   'pay.expiredTitle': '结账已过期',
   'pay.expiredBody': '这次演示结账已过期，请重新开始。',
@@ -207,6 +244,16 @@ export const zh: Record<MessageKey, string> = {
   'ln.copied': '已复制',
   'ln.openWallet': '在钱包中打开 →',
   'ln.waiting': '等待付款中，页面会自动更新。',
+  'wechat.title': '微信支付',
+  'wechat.description': '用微信支付向 {store} 付款。',
+  'wechat.scan': '{fiat} · 请用微信扫码支付',
+  'wechat.qrLabel': '微信支付二维码',
+  'wechat.mobileHint': '在手机上？先截图，再打开微信 → 扫一扫 → 从相册选取。',
+  'wechat.waiting': '等待付款中，页面会自动更新。',
+  'wechat.refresh': '查看付款状态',
+  'wechat.confirming': '正在向微信支付确认您的付款……',
+  'wechat.expiredTitle': '付款已超时',
+  'wechat.expiredBody': '这个微信支付二维码已过期且未付款。请回到购物车重新结账。',
 
   'order.confirmedTitle': '订单已确认',
   'order.confirmingTitle': '正在确认订单',
@@ -225,6 +272,9 @@ export const zh: Record<MessageKey, string> = {
   'order.paid.lightning': '闪电网络',
   'order.paid.opennode': '比特币',
   'order.paid.demo': '演示（未扣款）',
+  'order.paid.paypal': 'PayPal',
+  'order.paid.alipay': '支付宝',
+  'order.paid.wechatpay': '微信支付',
   'order.refunded': '已退款 {amount}。',
   'order.refundedPartial': '已退款 {amount}，其余 {remaining} 仍为已支付。',
   'order.continue': '继续逛逛',

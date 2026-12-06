@@ -1,0 +1,84 @@
+---
+import { renderSVG } from 'uqr';
+import { formatPrice } from '../../../config';
+import type { PendingPayment } from '../lightning/pending';
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { t } from '../../i18n/t';
+
+// WeChat Pay Native view, rendered by /pay/[publicId] for wechatpay payments. The
+// QR encodes the order's `weixin://` code_url, drawn server-side (static SVG — no JS
+// needed to pay). The route asks WeChat on every load and redirects to the order
+// page once it reports SUCCESS, so the reload loop below is progressive
+// enhancement and the "check status" link works without it. An H5 order has no
+// code_url (the buyer was sent to WeChat itself) and just shows the waiting state.
+interface Props {
+  pending: PendingPayment;
+  expired?: boolean;
+  locale?: Locale;
+}
+const { pending, expired = false, locale = DEFAULT_LOCALE } = Astro.props;
+
+const codeUrl = pending.pay_url ?? '';
+const qrSvg = codeUrl ? renderSVG(codeUrl, { border: 2 }) : null;
+const fiat = formatPrice(pending.amount_total_cents, pending.currency);
+const refreshSeconds = 4;
+const expiresAtMs = pending.expires_at ? Date.parse(pending.expires_at) : null;
+---
+
+{
+  expired ? (
+    <div class="mx-auto max-w-md text-center">
+      <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'wechat.expiredTitle')}</h1>
+      <p class="mb-6 text-sm text-muted">{t(locale, 'wechat.expiredBody')}</p>
+      <a
+        href="/cart"
+        class="inline-block rounded-md bg-brand px-5 py-2.5 text-sm font-medium text-on-brand hover:bg-brand-hover"
+      >
+        {t(locale, 'ln.backToCart')}
+      </a>
+    </div>
+  ) : (
+    <Fragment>
+      <div class="mx-auto max-w-md text-center">
+        <h1 class="mb-1 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'wechat.title')}</h1>
+        {
+          qrSvg ? (
+            <Fragment>
+              <p class="mb-6 text-sm text-muted">{t(locale, 'wechat.scan', { fiat })}</p>
+              <div class="rounded-xl border border-line bg-surface p-4">
+                <div
+                  role="img"
+                  aria-label={t(locale, 'wechat.qrLabel')}
+                  class="mx-auto aspect-square w-full max-w-[18rem] rounded-lg bg-surface p-2 [&>svg]:h-full [&>svg]:w-full"
+                  set:html={qrSvg}
+                />
+              </div>
+              <p class="mt-4 text-xs text-muted">{t(locale, 'wechat.mobileHint')}</p>
+            </Fragment>
+          ) : (
+            <p class="mb-6 text-sm text-muted">{t(locale, 'wechat.confirming')}</p>
+          )
+        }
+
+        <p class="mt-6 text-xs text-faint" data-status>
+          {t(locale, 'wechat.waiting')}
+        </p>
+        <a href={Astro.url.pathname} class="mt-2 inline-block text-sm font-medium text-accent">
+          {t(locale, 'wechat.refresh')}
+        </a>
+      </div>
+
+      <script is:inline define:vars={{ refreshSeconds, expiresAtMs }}>
+        // Reload while the order is still payable; the server settles + redirects on
+        // payment, or renders the expired view once the window closes.
+        const now = Date.now();
+        if (!expiresAtMs || now < expiresAtMs) {
+          const delay = expiresAtMs
+            ? Math.min(refreshSeconds * 1000, expiresAtMs - now + 500)
+            : refreshSeconds * 1000;
+          setTimeout(() => location.reload(), Math.max(delay, 500));
+        }
+      </script>
+    </Fragment>
+  )
+}

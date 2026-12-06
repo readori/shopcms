@@ -7,27 +7,38 @@ import { createLightningProvider } from './lightning-provider';
 import { getLightningBackend } from './lightning';
 import { createOpenNodeProvider } from './opennode';
 import { createDemoProvider } from './demo';
+import { createPayPalProvider } from './paypal';
+import { createAlipayProvider } from './alipay';
+import { createWechatPayProvider } from './wechatpay';
+import { loadPayPal, loadAlipay, loadWechatPay } from './clients';
+import { methodAvailability, type MethodAvailability } from './availability';
+import { ALL_METHODS, type PaymentMethod } from './methods';
+import { getConfig } from '../../config';
 import { getSecret, vaultReady } from '../secrets/store';
 
 export type { PaymentProvider } from './provider';
 export {
   STRIPE_CHECKOUT_TTL_SECONDS,
   OPENNODE_CHECKOUT_TTL_SECONDS,
+  PAYPAL_CHECKOUT_TTL_SECONDS,
+  ALIPAY_CHECKOUT_TTL_SECONDS,
+  WECHATPAY_CHECKOUT_TTL_SECONDS,
   RESERVATION_EXPIRY_GRACE_SECONDS,
 } from './provider';
+export {
+  ALL_METHODS,
+  PAYMENT_METHOD_LABELS,
+  isPaymentMethod,
+  hostedByStripe,
+  collectsShippingInApp,
+  type PaymentMethod,
+} from './methods';
+export type { MethodAvailability } from './availability';
 export { DEMO_CHECKOUT_TTL_SECONDS } from './demo';
 
-// 'demo' is a first-class method — a simulated checkout that's ALWAYS offered
-// (records a real, demo-tagged order). The real rails work only when configured.
-export type PaymentMethod = 'stripe' | 'lightning' | 'opennode' | 'demo';
-const ALL_METHODS: PaymentMethod[] = ['stripe', 'lightning', 'opennode'];
 // The buttons always presented at checkout. Each real rail works if configured,
 // else its button leads to setup instructions; demo always works.
 const OFFERED: PaymentMethod[] = ['stripe', 'lightning', 'demo'];
-
-export function isPaymentMethod(value: string): value is PaymentMethod {
-  return value === 'stripe' || value === 'lightning' || value === 'opennode' || value === 'demo';
-}
 
 /**
  * Whether a method can actually process a payment right now. Real rails need their
@@ -41,19 +52,16 @@ export function isMethodAvailable(
   settings: StoreSettings,
   vault = vaultReady(),
 ): boolean {
-  const has = (name: string) => vault && settings.configuredSecrets.includes(name);
-  switch (method) {
-    case 'stripe':
-      return has('stripe_secret_key') && has('stripe_webhook_secret');
-    case 'opennode':
-      return has('opennode_api_key');
-    case 'lightning':
-      return settings.lightningBackend === 'lnbits'
-        ? !!settings.lnbitsUrl && has('lnbits_api_key')
-        : !!settings.phoenixdUrl && has('phoenixd_password');
-    case 'demo':
-      return true; // demo is always usable
-  }
+  return methodAvailability(method, settings, vault, getConfig().currency).available;
+}
+
+/** Availability plus the owner-facing reason when a rail cannot take payments (Admin → Payments). */
+export function methodStatus(
+  method: PaymentMethod,
+  settings: StoreSettings,
+  vault = vaultReady(),
+): MethodAvailability {
+  return methodAvailability(method, settings, vault, getConfig().currency);
 }
 
 /** True when at least one REAL payment rail is configured (demo doesn't count). */
@@ -123,6 +131,16 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
   const settings = await getStoreSettings(env.DB);
   const m = method ?? settings.paymentProvider;
   if (m === 'demo') return createDemoProvider(env.DB);
+  const storeName = settings.storeName ?? getConfig().storeName;
+
+  // Stripe Checkout, optionally restricted to one method (Alipay / WeChat Pay via Stripe).
+  const stripeFor = async (rail: 'card' | 'alipay' | 'wechatpay') => {
+    const secretKey = await getSecret(env.DB, 'stripe_secret_key');
+    const webhookSecret = await getSecret(env.DB, 'stripe_webhook_secret');
+    if (!secretKey || !webhookSecret) throw new Error('Stripe is not fully configured.');
+    return createStripeProvider(secretKey, webhookSecret, { rail, wallets: settings.stripeWallets });
+  };
+
   switch (m) {
     case 'lightning':
       // Self-hosted Lightning (phoenixd / LNbits) behind a self-rendered pay page.
@@ -132,12 +150,26 @@ export async function getPaymentProvider(method?: PaymentMethod): Promise<Paymen
       if (!key) throw new Error('OpenNode is not configured.');
       return createOpenNodeProvider(env.DB, key, settings.opennodeApiUrl ?? undefined);
     }
-    case 'stripe':
-    default: {
-      const secretKey = await getSecret(env.DB, 'stripe_secret_key');
-      const webhookSecret = await getSecret(env.DB, 'stripe_webhook_secret');
-      if (!secretKey || !webhookSecret) throw new Error('Stripe is not fully configured.');
-      return createStripeProvider(secretKey, webhookSecret);
+    case 'paypal': {
+      const { client, webhookId } = await loadPayPal(env.DB, settings);
+      return createPayPalProvider(env.DB, client, { webhookId, brandName: storeName });
     }
+    case 'alipay': {
+      if (settings.alipayMode === 'stripe') return stripeFor('alipay');
+      const { client, appId } = await loadAlipay(env.DB, settings);
+      return createAlipayProvider(env.DB, client, { appId, storeName });
+    }
+    case 'wechatpay': {
+      if (settings.wechatpayMode === 'stripe') return stripeFor('wechatpay');
+      const { client, mchid } = await loadWechatPay(env.DB);
+      return createWechatPayProvider(env.DB, client, {
+        mchid,
+        storeName,
+        h5Enabled: settings.wechatpayH5,
+      });
+    }
+    case 'stripe':
+    default:
+      return stripeFor('card');
   }
 }

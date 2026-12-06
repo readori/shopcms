@@ -10,9 +10,11 @@ import { isAccessToken } from '../../features/ids/token.ts';
 import { resolveAccessToken } from '../../features/orders/guestAccess.ts';
 import DemoCheckout from '../../features/payments/checkout/DemoCheckout.astro';
 import LightningPay from '../../features/payments/checkout/LightningPay.astro';
+import WeChatPay from '../../features/payments/checkout/WeChatPay.astro';
 import {
   settleDemoCheckout,
   settleLightningOnLoad,
+  settleRailOnLoad,
 } from '../../features/payments/checkout/settle';
 import { getLocale, localePrefix } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
@@ -54,8 +56,9 @@ if (!pending) return Astro.rewrite(`${localePrefix(locale)}/404`);
 
 const isDemo = pending.backend === 'demo';
 const isLightning = pending.backend === 'lnbits' || pending.backend === 'phoenixd';
+const isWechat = pending.backend === 'wechatpay';
 // An unexpected backend landing here → just show the order page.
-if (!isDemo && !isLightning) return Astro.redirect(`/order/${guestParam}`, 303);
+if (!isDemo && !isLightning && !isWechat) return Astro.redirect(`/order/${guestParam}`, 303);
 
 // Every self-rendered pending payment now carries an expiry (Lightning: the
 // invoice's; Demo: 24h). Past it, the unpaid flow fails closed — no rendering
@@ -93,16 +96,32 @@ if (
   return Astro.redirect(`/order/${guestParam}`, 303);
 }
 
+// WeChat Pay: ask WeChat on every load (the notification may lag or be unreachable),
+// and forward to the order page the moment it reports SUCCESS for our amount.
+if (
+  isWechat &&
+  !payExpired &&
+  (await settleRailOnLoad('wechatpay', pending, Astro.url.origin, Astro.locals.settings, waitUntil))
+) {
+  return Astro.redirect(`/order/${guestParam}`, 303);
+}
+
 // Past its window (Lightning: the BOLT11's expiry; Demo: 24h) the unpaid flow is
 // terminal — render an "expired" state instead of the payment UI, so an
 // abandoned tab can't poll forever and an expired demo can't settle.
 const lightningExpired = isLightning && payExpired;
 
 const { storeName } = getConfig();
-const title = isDemo ? t(locale, 'pay.demo.label') : t(locale, 'pay.lightning.title');
+const title = isDemo
+  ? t(locale, 'pay.demo.label')
+  : isWechat
+    ? t(locale, 'wechat.title')
+    : t(locale, 'pay.lightning.title');
 const description = isDemo
   ? t(locale, 'pay.demo.description', { store: storeName })
-  : t(locale, 'pay.lightning.description', { store: storeName });
+  : isWechat
+    ? t(locale, 'wechat.description', { store: storeName })
+    : t(locale, 'pay.lightning.description', { store: storeName });
 ---
 
 <Layout title={title} description={description} noindex>
@@ -114,4 +133,5 @@ const description = isDemo
   )}
   {isDemo && !payExpired && <DemoCheckout pending={pending} declined={declined} locale={locale} />}
   {isLightning && <LightningPay pending={pending} expired={lightningExpired} locale={locale} />}
+  {isWechat && <WeChatPay pending={pending} expired={payExpired} locale={locale} />}
 </Layout>

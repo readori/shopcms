@@ -5,6 +5,7 @@ import {
   type ParsedRuntimeShippingConfig,
 } from '../shipping/settings';
 import { defaultWeightUnit, isWeightUnit, type WeightUnit } from '../shipping/weight';
+import { isPaymentMethod, type ChinaRailMode, type PaymentMethod } from '../payments/methods';
 
 /**
  * Runtime settings — the small set of values the setup wizard persists to D1 so
@@ -48,7 +49,13 @@ export type SettingKey =
   | 'email_notify_to' // owner "new order" alert recipient; absent = store.config.ts notifyTo
   | 'turnstile_enabled' // '1' = bot challenge on (admin login + customer sign-in); absent = off
   | 'turnstile_site_key' // Turnstile public sitekey
-  | 'payment_provider' // 'stripe' | 'lightning' | 'opennode' | 'demo'; absent = stripe
+  | 'payment_provider' // a PaymentMethod ('stripe' | 'paypal' | 'alipay' | 'wechatpay' | 'lightning' | 'opennode' | 'demo'); absent = stripe
+  | 'stripe_wallets' // '0' = Stripe Checkout restricted to plain card (no Link); absent = wallets on
+  | 'paypal_mode' // 'live' | 'sandbox'; absent = sandbox
+  | 'alipay_mode' // 'stripe' | 'direct' (Alipay Open Platform); absent = not set up (rail off)
+  | 'alipay_env' // 'live' | 'sandbox' (direct mode gateway); absent = sandbox
+  | 'wechatpay_mode' // 'stripe' | 'direct' (WeChat Pay APIv3); absent = not set up (rail off)
+  | 'wechatpay_h5' // '1' = the merchant's WeChat Pay account has H5 payment approved
   | 'lightning_backend' // 'phoenixd' | 'lnbits'; absent = phoenixd
   | 'lnbits_url' // LNbits node URL (the invoice/read key is in the vault)
   | 'phoenixd_url' // phoenixd node URL (the password is in the vault)
@@ -121,7 +128,19 @@ export interface StoreSettings {
   /** Turnstile public sitekey, or null. (The secret lives in the vault.) */
   turnstileSiteKey: string | null;
   /** Default payment rail (Settings → Payments). Default 'stripe'. */
-  paymentProvider: 'stripe' | 'lightning' | 'opennode' | 'demo';
+  paymentProvider: PaymentMethod;
+  /** Stripe Checkout shows wallets (Link; Apple/Google Pay follow the card method). Default on. */
+  stripeWallets: boolean;
+  /** PayPal environment. Default sandbox so pasted test credentials work first. */
+  paypalMode: 'sandbox' | 'live';
+  /** Alipay / WeChat Pay: via Stripe Checkout, or the merchant's own provider account.
+   *  Null until the owner picks one — these rails are opt-in, so a store that merely has
+   *  Stripe keys never grows new buttons. */
+  alipayMode: ChinaRailMode | null;
+  alipayEnv: 'sandbox' | 'live';
+  wechatpayMode: ChinaRailMode | null;
+  /** WeChat Pay H5 (mobile browser redirect) approved on the merchant account. */
+  wechatpayH5: boolean;
   /** Self-hosted Lightning node (when provider/rail is lightning). Default 'phoenixd'. */
   lightningBackend: 'phoenixd' | 'lnbits';
   /** Lightning node URLs, or null. (The key/password live in the vault.) */
@@ -217,11 +236,13 @@ export function parseStoreSettings(
       : defaultWeightUnit(normalizeTimeZone(map.get('time_zone'))),
     turnstileEnabled: map.get('turnstile_enabled') === '1',
     turnstileSiteKey: map.get('turnstile_site_key') ?? null,
-    paymentProvider:
-      map.get('payment_provider') === 'lightning' ? 'lightning'
-      : map.get('payment_provider') === 'opennode' ? 'opennode'
-      : map.get('payment_provider') === 'demo' ? 'demo'
-      : 'stripe',
+    paymentProvider: ((v) => (v && isPaymentMethod(v) ? v : 'stripe'))(map.get('payment_provider')),
+    stripeWallets: map.get('stripe_wallets') !== '0',
+    paypalMode: map.get('paypal_mode') === 'live' ? 'live' : 'sandbox',
+    alipayMode: ((v) => (v === 'direct' || v === 'stripe' ? v : null))(map.get('alipay_mode')),
+    alipayEnv: map.get('alipay_env') === 'live' ? 'live' : 'sandbox',
+    wechatpayMode: ((v) => (v === 'direct' || v === 'stripe' ? v : null))(map.get('wechatpay_mode')),
+    wechatpayH5: map.get('wechatpay_h5') === '1',
     lightningBackend: map.get('lightning_backend') === 'lnbits' ? 'lnbits' : 'phoenixd',
     lnbitsUrl: map.get('lnbits_url') ?? null,
     phoenixdUrl: map.get('phoenixd_url') ?? null,

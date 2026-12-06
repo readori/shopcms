@@ -20,7 +20,20 @@ export type SecretName =
   | 'resend_api_key'
   | 'turnstile_secret_key'
   | 'lnbits_api_key'
-  | 'phoenixd_password';
+  | 'phoenixd_password'
+  | 'paypal_client_id'
+  | 'paypal_client_secret'
+  | 'paypal_webhook_id'
+  | 'alipay_app_id'
+  | 'alipay_private_key'
+  | 'alipay_public_key'
+  | 'wechat_mchid'
+  | 'wechat_appid'
+  | 'wechat_serial_no'
+  | 'wechat_private_key'
+  | 'wechat_apiv3_key'
+  | 'wechat_platform_public_key'
+  | 'wechat_platform_public_key_id';
 
 export const SECRET_NAMES: readonly SecretName[] = [
   'stripe_secret_key',
@@ -31,6 +44,19 @@ export const SECRET_NAMES: readonly SecretName[] = [
   'turnstile_secret_key',
   'lnbits_api_key',
   'phoenixd_password',
+  'paypal_client_id',
+  'paypal_client_secret',
+  'paypal_webhook_id',
+  'alipay_app_id',
+  'alipay_private_key',
+  'alipay_public_key',
+  'wechat_mchid',
+  'wechat_appid',
+  'wechat_serial_no',
+  'wechat_private_key',
+  'wechat_apiv3_key',
+  'wechat_platform_public_key',
+  'wechat_platform_public_key_id',
 ];
 
 /** D1 settings-row key holding the encrypted blob for a secret. */

@@ -36,6 +36,45 @@ type ShippingDetails = {
   } | null;
 } | null;
 
+/** Which Stripe Checkout payment methods a session offers. */
+export interface StripeRailOptions {
+  /** `card` (default): cards, with Apple Pay / Google Pay wallets where the device supports them. */
+  rail?: 'card' | 'alipay' | 'wechatpay';
+  /** `card` rail only. Off → plain card checkout with the Link wallet hidden. Default on. */
+  wallets?: boolean;
+}
+
+/**
+ * The method-selection part of a Checkout Session. Apple Pay and Google Pay are
+ * not separate methods in Checkout: Stripe shows them on the hosted page whenever
+ * `card` is accepted and the browser/device supports them (no domain verification
+ * for hosted Checkout). With wallets ON we send no `payment_method_types`, so the
+ * Dashboard's payment-method settings decide, exactly as before.
+ *
+ * With wallets OFF the only per-session lever the API exposes is `wallet_options`
+ * (Link) — SessionCreateParams has no Apple Pay / Google Pay switch — so we pin
+ * `payment_method_types` to `card` and hide Link. Hiding Apple/Google Pay entirely
+ * is a Dashboard setting (Settings → Payment methods → Wallets).
+ */
+export function stripeMethodParams(
+  opts: StripeRailOptions = {},
+): Partial<Stripe.Checkout.SessionCreateParams> {
+  switch (opts.rail ?? 'card') {
+    case 'alipay':
+      return { payment_method_types: ['alipay'] };
+    case 'wechatpay':
+      // WeChat Pay on Stripe needs the client type; `web` = QR / redirect in a browser.
+      return {
+        payment_method_types: ['wechat_pay'],
+        payment_method_options: { wechat_pay: { client: 'web' } },
+      };
+    default:
+      return opts.wallets === false
+        ? { payment_method_types: ['card'], wallet_options: { link: { display: 'never' } } }
+        : {};
+  }
+}
+
 /**
  * Stripe adapter for the PaymentProvider port. createFetchHttpClient() is
  * required on Workers (no Node HTTP), and webhook verification must use the
@@ -44,6 +83,7 @@ type ShippingDetails = {
 export function createStripeProvider(
   secretKey: string,
   webhookSecret: string,
+  railOptions: StripeRailOptions = {},
 ): PaymentProvider {
   const stripe = new Stripe(secretKey, {
     httpClient: Stripe.createFetchHttpClient(),
@@ -53,6 +93,7 @@ export function createStripeProvider(
     async createCheckout(params: CreateCheckoutParams): Promise<CheckoutResult> {
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
+        ...stripeMethodParams(railOptions),
         // Keep the hosted session within the inventory reservation window.
         expires_at: Math.floor(Date.now() / 1000) + STRIPE_CHECKOUT_TTL_SECONDS,
         line_items: params.lineItems.map((li) => ({

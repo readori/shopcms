@@ -20,9 +20,15 @@ import {
   enabledMethods,
   defaultMethod,
   isMethodAvailable,
+  isPaymentMethod,
+  hostedByStripe,
+  collectsShippingInApp,
   type PaymentMethod,
   STRIPE_CHECKOUT_TTL_SECONDS,
   OPENNODE_CHECKOUT_TTL_SECONDS,
+  PAYPAL_CHECKOUT_TTL_SECONDS,
+  ALIPAY_CHECKOUT_TTL_SECONDS,
+  WECHATPAY_CHECKOUT_TTL_SECONDS,
   RESERVATION_EXPIRY_GRACE_SECONDS,
   DEMO_CHECKOUT_TTL_SECONDS,
 } from '../../features/payments';
@@ -41,6 +47,8 @@ import { purgeStockProductCache } from '../../features/cache/purge';
 import { lifecycleActive } from '../../features/digitalDelivery/rollout.ts';
 import { mintLightningOrder } from '../../features/payments/lightning-provider';
 import { getLightningBackend } from '../../features/payments/lightning';
+import { getLocale } from '../../features/i18n/locales';
+import { localizeHref } from '../../features/i18n/href';
 
 export const prerender = false;
 
@@ -84,7 +92,15 @@ function reservationTtlSeconds(method: PaymentMethod): number {
     );
   }
   const providerTtl =
-    method === 'opennode' ? OPENNODE_CHECKOUT_TTL_SECONDS : STRIPE_CHECKOUT_TTL_SECONDS;
+    method === 'opennode'
+      ? OPENNODE_CHECKOUT_TTL_SECONDS
+      : method === 'paypal'
+        ? PAYPAL_CHECKOUT_TTL_SECONDS
+        : method === 'alipay'
+          ? ALIPAY_CHECKOUT_TTL_SECONDS
+          : method === 'wechatpay'
+            ? WECHATPAY_CHECKOUT_TTL_SECONDS
+            : STRIPE_CHECKOUT_TTL_SECONDS;
   return providerTtl + RESERVATION_EXPIRY_GRACE_SECONDS;
 }
 
@@ -114,13 +130,16 @@ export const GET: APIRoute = async () => {
 // product_id is posted) or the whole cart. Pricing + stock come from D1.
 // JSON Content-Type → the programmatic (agent) path: returns { checkout_url }
 // instead of a redirect. Form posts keep the existing browser flow below.
-export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
+export const POST: APIRoute = async ({ request, cookies, url, redirect, locals }) => {
   if ((request.headers.get('content-type') ?? '').includes('application/json')) {
     return handleJsonCheckout(request, url);
   }
 
   const form = await request.formData();
   const origin = url.origin;
+  // The shopper's language (from the form's Referer, via middleware) decides the
+  // prefix on the URLs a provider sends them back to: /zh/order/…, /zh/cart.
+  const locale = getLocale(locals);
 
   let lines: LineDraft[] = [];
   let cancelUrl = `${origin}/`;
@@ -213,7 +232,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   if (
     requestedRaw &&
     requestedRaw !== 'demo' &&
-    (['stripe', 'lightning', 'opennode'] as string[]).includes(requestedRaw) &&
+    isPaymentMethod(requestedRaw) &&
     !isMethodAvailable(requested, settings)
   ) {
     return redirect(`/payment-setup?method=${encodeURIComponent(requestedRaw)}`, 303);
@@ -243,8 +262,8 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   // and Demo has none. Without this, OpenNode charged no shipping at all and Demo
   // billed whichever rate sorted first — both silently wrong once a merchant can
   // edit rates. Stripe collects the address itself and continues below.
-  const IN_APP_SHIPPING_RAILS = ['lightning', 'opennode', 'demo'];
-  if (IN_APP_SHIPPING_RAILS.includes(selected) && shippingApplies) {
+  const inAppShipping = collectsShippingInApp(selected, settings);
+  if (inAppShipping && shippingApplies) {
     const params = new URLSearchParams({ method: selected });
     if (productPublicId) {
       params.set('product_id', productPublicId);
@@ -390,10 +409,12 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
         // Stripe can fetch it (won't render from localhost).
         imageUrl: new URL(productImageUrl(l.product.image_key, cfg.images.baseUrl), origin).href,
       })),
-      successUrl: `${origin}/order/${accessToken}`,
+      successUrl: `${origin}${localizeHref(`/order/${accessToken}`, locale)}`,
       // Returning from a hosted checkout does not make that session unpayable,
       // so inventory remains held until its verified expiry/failure webhook.
-      cancelUrl,
+      cancelUrl: localizeHref(cancelUrl, locale, origin),
+      userAgent: request.headers.get('user-agent'),
+      clientIp: request.headers.get('cf-connecting-ip'),
       shipping,
       allowPromotionCodes: settings.discountsEnabled ?? cfg.discounts.enabled,
       automaticTax: settings.taxEnabled ?? cfg.tax.enabled,
@@ -685,7 +706,8 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
   }
   const stripeCountry =
     shipCountryRaw === undefined ? stripeFallbackCountry : shipCountryRaw.trim().toUpperCase();
-  if (shippingOn && method === 'stripe' && stripeCountry == null) {
+  const stripeHosted = hostedByStripe(method, jsonSettings);
+  if (shippingOn && stripeHosted && stripeCountry == null) {
     return cjson(
       {
         error:
@@ -696,7 +718,7 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
     );
   }
   const hostedQuote =
-    shippingOn && method === 'stripe' && stripeCountry != null ? quoteFor(stripeCountry) : null;
+    shippingOn && stripeHosted && stripeCountry != null ? quoteFor(stripeCountry) : null;
   if (hostedQuote && hostedQuote.options.length === 0) {
     return shippingProblem(stripeCountry ?? '', hostedQuote);
   }
@@ -730,8 +752,7 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
   // address, we price THAT country, and the chosen rate travels with the charge.
   // Without this, OpenNode and Demo reached their adapters with an unselected list
   // and charged nothing for shipping.
-  const IN_APP_JSON_RAILS = ['lightning', 'opennode', 'demo'];
-  const needsShipTo = shippingOn && IN_APP_JSON_RAILS.includes(method);
+  const needsShipTo = shippingOn && collectsShippingInApp(method, jsonSettings);
   let shipTo: ReturnType<typeof parseShipTo> = null;
   let chosen: { label: string; amountCents: number; pickup?: boolean } | undefined;
   let inAppQuote: ReturnType<typeof quoteFor> | null = null;
@@ -885,7 +906,9 @@ async function handleJsonCheckout(request: Request, url: URL): Promise<Response>
       })),
       successUrl: `${origin}/order/${accessToken}`,
       cancelUrl: `${origin}/`,
-      shipping: method === 'stripe' ? shipping : undefined,
+      shipping: stripeHosted ? shipping : undefined,
+      userAgent: request.headers.get('user-agent'),
+      clientIp: request.headers.get('cf-connecting-ip'),
       ...(chosen &&
         shipTo && {
           selectedShipping: {

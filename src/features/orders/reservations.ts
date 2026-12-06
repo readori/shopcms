@@ -4,6 +4,7 @@ import {
   type StockTransitionPurger,
 } from '../products/stock.ts';
 import type { OrderItemInput } from './db';
+import type { PaymentMethod } from '../payments/methods';
 import { generatePublicId, isPublicIdConflict } from '../ids/publicId.ts';
 import {
   DIGITAL_DELIVERY_RELEASE,
@@ -283,7 +284,7 @@ export async function reserveInventory(
   publicId: string,
   items: ReservationItem[],
   ttlSeconds: number,
-  paymentMethod: 'stripe' | 'opennode' | 'lightning' | 'demo',
+  paymentMethod: PaymentMethod,
   purger?: StockTransitionPurger,
   release: DigitalDeliveryRelease = DIGITAL_DELIVERY_RELEASE,
 ): Promise<boolean> {

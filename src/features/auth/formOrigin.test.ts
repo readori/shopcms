@@ -33,6 +33,21 @@ describe('isForbiddenFormOrigin', () => {
     expect(isForbiddenFormOrigin(request('POST'), legacy)).toBe(true);
   });
 
+  it('lets provider callbacks through (they post form bodies with no matching Origin)', () => {
+    for (const path of ['/api/webhook', '/api/webhook/alipay', '/api/webhook/opennode']) {
+      const u = new globalThis.URL(`https://shop.example${path}`);
+      expect(isForbiddenFormOrigin(request('POST'), u)).toBe(false);
+      expect(isForbiddenFormOrigin(request('POST', 'https://evil.example'), u)).toBe(false);
+    }
+    // ...but nothing nearby: other API routes, deeper paths, and non-POST methods.
+    for (const path of ['/api/checkout', '/api/webhooks', '/api/webhook/a/b', '/api/webhook/..%2Fcart']) {
+      const u = new globalThis.URL(`https://shop.example${path}`);
+      expect(isForbiddenFormOrigin(request('POST', 'https://evil.example'), u)).toBe(true);
+    }
+    const u = new globalThis.URL('https://shop.example/api/webhook/alipay');
+    expect(isForbiddenFormOrigin(request('PUT', 'https://evil.example'), u)).toBe(true);
+  });
+
   it('does not extend the exception to other methods or routes', () => {
     expect(isForbiddenFormOrigin(request('PUT'), URL)).toBe(true);
     const order = new globalThis.URL(

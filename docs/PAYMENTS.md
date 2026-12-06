@@ -1,0 +1,146 @@
+# 收款方式配置手册
+
+本店支持五类收款方式，全部在**后台 → 设置 → 支付（Payments）**里粘贴凭据即可启用，不需要重新部署：
+
+| 买家看到的按钮 | 通道 | 说明 |
+| --- | --- | --- |
+| 银行卡 · Apple Pay · Google Pay | `stripe` | 一个 Stripe Checkout 会话，由 Stripe 判断设备是否支持钱包 |
+| PayPal | `paypal` | PayPal Orders v2（REST，不用 SDK） |
+| 支付宝 | `alipay` | 二选一：通过 Stripe，或支付宝开放平台直连 |
+| 微信支付 | `wechatpay` | 二选一：通过 Stripe，或微信支付 APIv3 直连 |
+| 闪电网络 / 比特币 | `lightning` / `opennode` | 原有，不变 |
+
+设计依据见 `docs/design/PAYMENTS-ADR.md`。
+
+## 通用规则
+
+- **凭据只进加密密钥库**（AES-256-GCM，主密钥是 Worker 密钥 `SECRETS_KEK`），写入后页面只显示「Encrypted in D1」，不会回显。没有 `SECRETS_KEK` 时密钥输入框被禁用，只能用演示结账。
+- **保存即生效**，下一笔支付就用新凭据。保存前会校验密钥格式（私钥/公钥能否解析、APIv3 密钥是否 32 位等），填错当场提示，不会等到第一位顾客付款时才发现。
+- **每个通道卡片**都显示：当前状态与不可用原因、要填到服务商后台的回调地址、凭据字段、保存按钮、「Test connection（测试连接）」按钮。
+- **测试连接**只发一次无害的、带身份验证的请求，不下单、不扣款，也不会把凭据或服务商返回内容显示出来。
+- **通道可用条件**只看「凭据齐全 + 店铺币种受支持」。不可用时卡片会写明原因，例如「WeChat Pay direct requires a CNY store」。
+- **未配置的通道不会出现在结账页**。买家点到未配置通道的链接（例如旧收藏夹）会看到「如何设置」说明页。
+- **只有付款成功才写订单**。三个新通道都遵守「通知不可信，重新查询为准」：回调、返回页、轮询都只是触发一次向服务商的查询，只有服务商回答「已支付」，且金额与币种和服务端待付款记录完全一致，才会入账。重复通知是空操作。
+- **收货地址**：PayPal、支付宝直连、微信直连无法在自己的页面收地址，所以结账前会先走站内的「地址 → 运费」步骤；Stripe 托管的通道（含 Stripe 模式的支付宝/微信）由 Stripe 页面收地址。
+- 在后台「默认通道」下拉里可以选任意可用通道作默认；每个通道有独立的启用/停用开关。
+
+## 1. 银行卡 · Apple Pay · Google Pay（Stripe）
+
+**获取凭据**：dashboard.stripe.com → Developers → API keys 取 Secret key；Developers → Webhooks 添加端点，得到 Signing secret。
+
+**填写**：Secret key、Webhook signing secret。
+
+**回调地址**：`https://<你的店铺域名>/api/webhook/stripe`，事件勾选 `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`charge.refunded`（最后一个把你在 Stripe 后台做的退款同步回订单）。Stripe 模式的支付宝与微信支付也用这一个 webhook。
+
+**钱包开关**：「Show wallets on the Stripe checkout page」，默认开。
+- Apple Pay 与 Google Pay 在 Checkout 里不是单独的支付方式，只要接受 `card`，Stripe 就在**支持的设备与浏览器**上自动显示（Apple Pay 需要 Safari / 已绑卡的 Apple 设备；Google Pay 需要 Chrome / 已绑卡的 Google 账号）。托管页不需要域名验证。不支持的设备上只会看到普通银行卡表单，这是正常的。
+- 关闭开关时，会话固定为 `payment_method_types=['card']` 并通过 `wallet_options.link.display='never'` 隐藏 Link 钱包。**Stripe 的 Checkout 会话 API 没有单独关闭 Apple Pay / Google Pay 的参数**（已按所用 `stripe` 库 `22.4` / API `2026-07-29.dahlia` 的类型定义核对：`wallet_options` 里只有 `link`）。要彻底隐藏 Apple Pay / Google Pay，请在 Stripe 后台 Settings → Payment methods → Wallets 关闭。
+
+**沙箱测试**：用 `sk_test_…` 密钥和测试模式的 webhook；测试卡 `4242 4242 4242 4242`，任意未来有效期与 CVC。
+
+## 2. PayPal
+
+**获取凭据**：developer.paypal.com → Apps & Credentials，先在 **Sandbox** 标签创建一个 REST 应用，复制 Client ID 与 Secret；上线时在 **Live** 标签再建一个。
+
+**填写**（后台 → 设置 → 支付 → PayPal）：
+- Environment：Sandbox 或 Live（决定调用 `api-m.sandbox.paypal.com` 还是 `api-m.paypal.com`）。**沙箱凭据必须配 Sandbox，正式凭据配 Live，混用会报认证失败。**
+- Client ID、Client secret。
+- Webhook ID（见下）。
+
+**回调地址**：在应用的 Webhooks 里添加 `https://<你的店铺域名>/api/webhook/paypal`，订阅事件 `PAYMENT.CAPTURE.COMPLETED` 与 `CHECKOUT.ORDER.APPROVED`，把生成的 Webhook ID 粘贴回后台。Webhook ID 可以先不填，PayPal 仍能收款；但买家在 PayPal 批准后关掉页面、没有回到本店时，只有 webhook 能完成扣款与入账。
+
+**流程**：创建订单（金额、币种来自服务端购物车快照）→ 跳转 PayPal 批准 → 买家回到本店返回路由 → 服务端抓取（capture）→ 状态为 `COMPLETED` 才写订单。Webhook 先用 PayPal 的 `verify-webhook-signature` 接口校验，再向 PayPal 查订单确认，与返回路由对同一订单幂等。退款走 `captures/{id}/refund`（后台订单页的退款按钮）。
+
+**币种**：支持 AUD、BRL、CAD、CNY、CZK、DKK、EUR、HKD、ILS、JPY、MYR、MXN、NZD、NOK、PHP、PLN、GBP、SGD、SEK、CHF、THB、USD。HUF 与 TWD 因 PayPal 只收整数而 ISO 为两位小数，无法精确表达，已排除。店铺币种不在清单内时通道显示不可用。
+
+**沙箱测试**：用 developer.paypal.com → Sandbox → Accounts 里的 Personal（买家）测试账号登录付款；点后台的「Test connection」应显示 Connected。
+
+**限制**：下单时告诉 PayPal 不要收货地址（`NO_SHIPPING`），地址由本店站内步骤收集并保存在订单里；PayPal 的卖家保护是否适用请以你的 PayPal 账户政策为准。
+
+## 3. 支付宝（Alipay）
+
+后台 → 设置 → 支付 → 支付宝，先选 **Mode**：
+
+### 3a. 通过 Stripe
+
+需要先配好第 1 节的 Stripe。会话固定为 `payment_method_types=['alipay']`，沿用现有 Stripe webhook。要求在 Stripe 后台 Settings → Payment methods 启用 Alipay，且店铺币种在 Stripe 支持的支付宝币种内（CNY、AUD、CAD、EUR、GBP、HKD、JPY、MYR、NZD、SGD、USD；清单以 Stripe 当前文档为准）。
+
+### 3b. 直连支付宝开放平台
+
+**仅限店铺币种为 CNY。** 不是 CNY 时卡片显示「Alipay direct requires a CNY store」，请改走 Stripe 模式。
+
+**获取凭据**：open.alipay.com → 控制台，创建「网页&移动应用」，开通「电脑网站支付」与「手机网站支付」；沙箱在 open.alipay.com → 开发者中心 → 沙箱环境。
+1. 用支付宝的密钥工具（或 openssl）生成 RSA2（2048 位）应用密钥对，把**应用公钥**上传到支付宝控制台。
+2. 上传后控制台会给出**支付宝公钥**（不是你的应用公钥）。
+
+**填写**：
+- Environment：Sandbox（网关 `openapi-sandbox.dl.alipaydev.com`）或 Live（`openapi.alipay.com`）。
+- App ID。
+- Application private key：应用私钥。**PKCS#8 与 PKCS#1 的 PEM 都接受**，也可粘贴去掉首尾行的纯 base64；单行输入框会吞掉换行，系统能容忍。
+- Alipay public key：支付宝公钥（PEM 或纯 base64）。
+
+**回调地址**：`https://<你的店铺域名>/api/webhook/alipay`。每笔支付都会随请求带上 `notify_url`，通常不必在控制台另行填写；卡片上显示它，方便你放行防火墙。
+
+**流程**：桌面浏览器用 `alipay.trade.page.pay`，手机浏览器（按 User-Agent 判断）用 `alipay.trade.wap.pay`，RSA2 签名，GET 跳转到网关。异步通知到 `/api/webhook/alipay`：验 RSA2 签名与 `app_id`，再调用 `alipay.trade.query` 确认状态为 `TRADE_SUCCESS` / `TRADE_FINISHED` 且金额一致，才写订单，并回复纯文本 `success`。买家同步跳回的页面只用于展示，订单确认页会等待订单落地。退款走 `alipay.trade.refund`。
+
+**沙箱测试**：用沙箱买家账号（沙箱控制台里提供）付款；点后台「Test connection」：向网关查询一个不存在的订单号，期望得到「订单不存在」这个业务错误并且支付宝的签名验证通过，这同时验证了 App ID、应用私钥、支付宝公钥三项。出现签名错误则按提示检查私钥与控制台上传的公钥是否是一对。
+
+## 4. 微信支付（WeChat Pay）
+
+后台 → 设置 → 支付 → 微信支付，先选 **Mode**：
+
+### 4a. 通过 Stripe
+
+需要先配好 Stripe，并在 Stripe 后台启用 WeChat Pay。会话固定为 `payment_method_types=['wechat_pay']`，`payment_method_options.wechat_pay.client='web'`，沿用现有 Stripe webhook。币种须在 Stripe 支持范围内（CNY、AUD、CAD、CHF、DKK、EUR、GBP、HKD、JPY、NOK、SEK、SGD、USD；以 Stripe 当前文档为准）。
+
+### 4b. 直连微信支付 APIv3
+
+**仅限店铺币种为 CNY。** 不是 CNY 时卡片显示「WeChat Pay direct requires a CNY store」。
+
+**获取凭据**：pay.weixin.qq.com 商户平台 → 账户中心 → API 安全。
+- 商户号 `mchid`（商户平台首页）。
+- AppID：与该商户号绑定的公众号/小程序/开放平台应用的 AppID。
+- 商户 API 证书：申请后得到**证书序列号**与**商户私钥** `apiclient_key.pem`。
+- **APIv3 密钥**：自己设置的 32 位字符串。
+- **微信支付公钥**（`pub_key.pem`）与它的**公钥 ID**（形如 `PUB_KEY_ID_…`）：商户平台 API 安全里申请/启用「微信支付公钥」。本店只支持这个「微信支付公钥」模式验签，不使用平台证书下载。
+
+**填写**：商户号、AppID、证书序列号、商户私钥（PKCS#8 / PKCS#1 PEM 都接受）、APIv3 密钥、微信支付公钥与公钥 ID；另有一个复选框「H5 payment is approved」。
+
+**回调地址**：`https://<你的店铺域名>/api/webhook/wechatpay`。每笔下单都会带上 `notify_url`；卡片上显示它，用于核对与放行。
+
+**流程**：
+- 桌面：Native 下单（`/v3/pay/transactions/native`）拿到 `code_url`，在 `/pay/<令牌>` 页服务端渲染二维码（与闪电页同一个 `uqr`）。页面每几秒刷新一次向微信查单，零 JS 也能点「查看付款状态」手动刷新；微信返回 `SUCCESS` 后自动跳到订单页。
+- 手机浏览器：只有勾选了「H5 payment is approved」才走 H5（`/v3/pay/transactions/h5`，直接跳进微信）；没有勾选或取不到买家 IP 时，同样显示二维码，并提示截图后用微信「扫一扫 → 相册」。
+- 请求签名：`WECHATPAY2-SHA256-RSA2048`。
+- 通知：校验 `Wechatpay-Signature`、`Wechatpay-Timestamp`（±5 分钟内）、`Wechatpay-Nonce`、`Wechatpay-Serial`（必须等于你填的公钥 ID），再用 APIv3 密钥做 AES-256-GCM 解密，随后用商户订单号向微信查单，确认 `SUCCESS` 且金额一致才写订单。
+- 退款：`/v3/refund/domestic/refunds`。
+
+**限制**：
+- **不支持 JSAPI**（微信内公众号/小程序支付）：需要 openid 授权与公众号，不在本期范围。买家在微信内置浏览器里打开本店时，请让他们在微信里长按识别二维码，或用手机浏览器打开。
+- **H5 支付需要微信先审核开通**，并且在商户平台里配置授权的支付域名；未开通就不要勾选复选框。
+- 微信支付没有沙箱环境。建议用小额真实订单（例如 ¥0.01 的商品）加退款来验证全流程。后台「Test connection」查询一个不存在的商户订单号，期望 `ORDER_NOT_EXIST`，这证明商户号与请求签名可用；它无法验证通知验签，需要一笔真实支付来验证。
+
+## 退款
+
+后台订单页的「Refund」按钮对 PayPal、支付宝直连、微信直连、Stripe 都是**全额退款**，调用各自的退款接口，成功后记入订单。部分退款请在服务商后台操作，再用订单页的「Sync refund / Record refund」记录。PayPal / 支付宝 / 微信直连在服务商后台发起的退款不会自动同步回来（Stripe 会，靠 `charge.refunded`）。
+
+## 币种与汇总
+
+| 通道 | 币种限制 |
+| --- | --- |
+| Stripe 银行卡/钱包 | Stripe 支持的币种 |
+| PayPal | 见第 2 节的清单（22 种） |
+| 支付宝 · Stripe 模式 | Stripe 支持的支付宝币种 |
+| 支付宝 · 直连 | **仅 CNY** |
+| 微信支付 · Stripe 模式 | Stripe 支持的微信币种 |
+| 微信支付 · 直连 | **仅 CNY** |
+
+店铺币种是构建时、全店唯一的（`src/store.config.ts`），一个店铺不能同时按两种币种收款。
+
+## 常见问题
+
+- **Apple Pay / Google Pay 按钮没出现**：只在支持的设备与浏览器上显示，并且买家需要已绑定卡片；在桌面 Chrome 里通常只看到 Google Pay（需登录且有已保存的卡），Apple Pay 主要在 Safari。这与店铺配置无关。
+- **测试连接成功，但付款后订单没有出现**：检查回调地址能否被公网访问（Cloudflare 的访问规则、WAF 不要拦截 `/api/webhook/*`），以及服务商后台里的回调记录。PayPal 与微信的订单页/二维码页本身也会主动查单，通常一次刷新即可入账。
+- **支付宝提示签名错误**：最常见的原因是把「应用公钥」当成「支付宝公钥」粘贴，或沙箱与正式环境的密钥混用。
+- **后台提示通道不可用**：按卡片上的原因处理；店铺币种不是 CNY 时直连模式不可用，请改用 Stripe 模式。
+- **日志里看不到凭据或买家信息**：系统不会记录密钥、签名原文、回调正文与买家个人信息；日志只有事件名、通道名与订单编号。

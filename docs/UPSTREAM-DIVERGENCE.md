@@ -51,3 +51,26 @@
 | `src/features/products/ProductForm.astro`、`src/features/products/form.ts`、`src/features/categories/CategoryForm.astro`、`src/features/categories/form.ts`、`src/pages/api/admin/categories*.ts` | 后台「中文 / Chinese」字段组；解析与写入 | 2b 后台录入 |
 | `src/pages/admin/pages/[id]/edit.astro`、`src/pages/admin/navigation.astro`、`src/pages/api/admin/navigation.ts` | 页面编辑器加中文标题/正文（预览走同一服务端渲染端点）；菜单项编辑与新增加中文标签 | 同上 |
 | `scripts/seed-storefront-states.sh`、`scripts/seed-zh-content.sql`（新增） | 本地种子加中文内容（Sample Tee/Mug、Apparel、About、菜单标签） | 截图要能看到中文内容 |
+| `migrations/0050_pending_pay_url.sql`（新增） | `pending_payments.pay_url TEXT`，可空 | ADR-003：微信支付 Native 的 `code_url` 要从下单保存到 /pay 页多次刷新；编号从 0050 起，避开并行的 0041+ |
+| `src/features/payments/{methods,availability,money,device,redirectRails,clients,testConnection,secretValidation}.ts`、`paypal.ts`、`alipay.ts`、`wechatpay.ts`、`paypal/`、`alipay/`、`wechatpay/`、`crypto/`、`admin/PaymentRails.astro`、`checkout/WeChatPay.astro`（新增，本店文件） | PayPal Orders v2、支付宝开放平台、微信支付 APIv3 三个通道的适配器、纯签名/验签/解密/金额模块与单测、后台卡片、微信二维码页 | ADR-003；全部 Web Crypto，无新 npm 包 |
+| `src/features/payments/index.ts` | `PaymentMethod` 移到 `methods.ts` 并扩展为 7 种；`isMethodAvailable` 委托纯函数 `methodAvailability`（按币种与凭据判断，新增 `methodStatus` 返回原因）；`enabledMethods`/`offeredMethods`/`hasRealMethod` 覆盖新通道；`getPaymentProvider` 加 paypal/alipay/wechatpay，并按模式选 Stripe 或直连 | ADR-003 通道接入点 |
+| `src/features/payments/provider.ts` | `CreateCheckoutParams` 加 `userAgent`/`clientIp`；端口加可选 `confirmPayment(ref)`；新增三个通道的 TTL 常量 | 移动端判断、微信 H5 需要买家 IP；「通知不可信，重新查询为准」的统一入口 |
+| `src/features/payments/stripe.ts` | `createStripeProvider` 加 `rail`/`wallets` 选项；新增纯函数 `stripeMethodParams`（钱包关闭时 `payment_method_types=['card']` + `wallet_options.link.display='never'`；支付宝 `['alipay']`；微信 `['wechat_pay']` + `client='web'`） | ADR-003 §1：钱包开关与 Stripe 模式的支付宝/微信 |
+| `src/features/payments/lightning/pending.ts` | `PendingPayment.pay_url`、`createPendingPayment` 写 `pay_url` | 配合迁移 0050 |
+| `src/features/payments/checkout/settle.ts` | 新增 `settleRailOnLoad`：/pay 页加载时向服务商查询并走同一条幂等入账路径 | 微信支付二维码页的轮询与入账 |
+| `src/features/secrets/store.ts` | `SecretName` 新增 13 个：`paypal_client_id/_client_secret/_webhook_id`、`alipay_app_id/_private_key/_public_key`、`wechat_mchid/_appid/_serial_no/_private_key/_apiv3_key/_platform_public_key/_platform_public_key_id` | ADR-003 §2：凭据进加密密钥库 |
+| `src/features/settings/db.ts` | `SettingKey`/`StoreSettings` 加 `stripe_wallets`、`paypal_mode`、`alipay_mode`、`alipay_env`、`wechatpay_mode`、`wechatpay_h5`；`paymentProvider` 类型扩展为 `PaymentMethod`；支付宝/微信模式未选时为 null（该通道保持关闭，避免已有 Stripe 的店铺凭空多出按钮） | ADR-003 设置项 |
+| `src/features/auth/formOrigin.ts`、`formOrigin.test.ts` | `POST /api/webhook` 与 `/api/webhook/<rail>` 不再受表单 Origin 检查（单测钉住范围） | 支付宝回调是 `application/x-www-form-urlencoded` 且无同源 Origin，原逻辑会 403（OpenNode 同理）；这些路由靠服务商签名认证，不用 cookie |
+| `src/features/orders/filter.ts`、`filter.test.ts` | 订单筛选加 PayPal/Alipay/WeChat Pay；测试里「不在白名单的方法」示例从 `paypal` 改为 `bitcoin`（断言含义不变，PayPal 现在是合法方法） | ADR-003 |
+| `src/features/orders/reservations.ts` | `reserveInventory` 的 `paymentMethod` 参数类型改为 `PaymentMethod` | 新通道的库存占用 |
+| `src/features/shipping/destination.ts` | 收货国家预选器对所有「由 Stripe 托管」的通道（含 Stripe 模式的支付宝/微信）显示 | 这些通道共用 Stripe 托管页，需要同样的目的地选择 |
+| `src/pages/api/checkout.ts` | 校验未配置通道用 `isPaymentMethod`；站内收货地址通道改用 `collectsShippingInApp`/`hostedByStripe`；新通道的预占库存 TTL；成功/取消 URL 带 `/zh` 前缀；向适配器传 UA 与 IP | ADR-003；ADR-001 §3 |
+| `src/pages/api/webhook/[provider].ts` | `METHODS` 覆盖新通道；PayPal/支付宝/微信失败一律 401 且不带原因；支付宝成功回复纯文本 `success`，微信回复 JSON；Stripe 模式的支付宝/微信该路径返回 404 | ADR-003 §6：回调失败即关闭 |
+| `src/pages/api/payments/paypal/return.ts`（新增） | PayPal 买家返回路由：校验 pending 行与访客令牌，经 `confirmPayment` 抓取并入账，幂等 | ADR-003 §3 PayPal |
+| `src/pages/checkout.astro` | 站内收货步骤的通道集合加 paypal/alipay/wechatpay；Stripe 托管的支付宝/微信重定向回购物车；新通道库存 TTL；传 UA/IP | 这三个通道无法在自己的页面收地址 |
+| `src/pages/cart.astro`、`src/pages/express.astro` | 按钮文案表加 3 个通道；express 的国家选择对 Stripe 托管通道显示 | ADR-003 §1 |
+| `src/pages/pay/[publicId].astro` | 识别 `wechatpay` 待付款：加载时 `settleRailOnLoad`，渲染 `WeChatPay.astro` | 微信 Native 二维码页 |
+| `src/pages/payment-setup.astro` | 加 PayPal/支付宝/微信的设置指南 | 未配置通道保持「去设置」 |
+| `src/pages/order/[token].astro`、`src/pages/admin/orders/[id].astro` | 支付方式标签表加 3 项 | 显示渠道 |
+| `src/pages/admin/settings.astro` | Payments 区：默认通道下拉与开关覆盖新通道；Stripe 卡片加钱包开关与 webhook 地址；新增 PayPal/支付宝/微信卡片（`PaymentRails.astro`）；`save_paypal/alipay/wechatpay`（保存前校验密钥格式）与 `test_payment`（测试连接）动作；一次性提示可显示测试结果 | ADR-003 §2 |
+| `src/features/i18n/messages/en.ts`、`zh.ts` | 新增支付通道按钮、设置指南、微信二维码页、订单支付方式文案；Stripe 按钮改为「Card · Apple Pay · Google Pay / 银行卡 · Apple Pay · Google Pay」 | ADR-003 §1；ADR-001 §4 |

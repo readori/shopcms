@@ -11,7 +11,7 @@ import { shippingFor } from '../features/shipping/effective';
 import { shipmentWeightFor } from '../features/shipping/lines';
 import { stripeDestination } from '../features/shipping/destination';
 import { readCart, resolveCart } from '../features/cart/cart';
-import { enabledMethods } from '../features/payments';
+import { enabledMethods, hostedByStripe } from '../features/payments';
 import ProductImage from '../features/products/ProductImage.astro';
 import { getLocale } from '../features/i18n/locales';
 import { t } from '../features/i18n/t';
@@ -145,6 +145,9 @@ const METHOD: Record<string, { label: string; hint: string }> = {
   stripe: { label: t(locale, 'pay.stripe.label'), hint: t(locale, 'pay.stripe.hint') },
   lightning: { label: t(locale, 'pay.lightning.label'), hint: t(locale, 'pay.lightning.hint') },
   opennode: { label: t(locale, 'pay.opennode.label'), hint: t(locale, 'pay.opennode.hint') },
+  paypal: { label: t(locale, 'pay.paypal.label'), hint: t(locale, 'pay.paypal.hint') },
+  alipay: { label: t(locale, 'pay.alipay.label'), hint: t(locale, 'pay.alipay.hint') },
+  wechatpay: { label: t(locale, 'pay.wechatpay.label'), hint: t(locale, 'pay.wechatpay.hint') },
   demo: { label: t(locale, 'pay.demo.label'), hint: t(locale, 'pay.demo.hint') },
 };
 ---
@@ -194,7 +197,7 @@ const METHOD: Record<string, { label: string; hint: string }> = {
                 rails collect the address on /checkout. A single remaining country
                 still submits, or the server would fall back to the raw first
                 zone — possibly the very country the Stripe filter removed. */}
-            {m === 'stripe' && destination.showSelect && (
+            {Astro.locals.settings && hostedByStripe(m, Astro.locals.settings) && destination.showSelect && (
               <label class="mb-2 flex items-center justify-between gap-2 text-xs uppercase tracking-widest text-muted">
                 {t(locale, 'cart.shipTo')}
                 <select
