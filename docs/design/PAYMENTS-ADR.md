@@ -94,3 +94,28 @@
 2. 本地 demo 路径不受影响。未配置新通道时，结账页显示「去设置」，不会报错。
 3. code-reviewer 专项审查回调验签、幂等、金额比对与密钥处理。
 4. **说明**：本环境无法连接 PayPal、支付宝、微信的真实或沙箱网关，也没有商户凭据，所以端到端只能由店主在沙箱模式下自测。`docs/PAYMENTS.md` 写明每个通道的开通步骤与沙箱测试方法。
+
+## 补充决定：退款与争议自动同步（总指挥，2026-12-06）
+
+用户要求：在 PayPal 后台发起的退款要自动同步回本店，同时确认买家发起的退款能否同步。
+
+**现状**
+- Stripe 通道（银行卡、Apple Pay、Google Pay，以及 Stripe 模式的支付宝和微信）已经通过 `charge.refunded` 同步：按累计已退款额绝对对账，见 `features/refunds/sync.ts`。
+- 买家不能自己退款。他们走的是**拒付/争议**：卡组织的 chargeback、PayPal 的 dispute。上游对争议完全不处理。
+
+**决定**
+1. **PayPal 退款同步**
+   - 处理 webhook `PAYMENT.CAPTURE.REFUNDED`。为了节省额度，只在通过签名校验之后，才对订单做权威查询。
+   - 以 `GET /v2/checkout/orders/{id}` 为准：把 `purchase_units[].payments.refunds[]` 中状态为 COMPLETED 的金额相加，得到累计退款额。
+   - 结果交给现有的 `RefundSyncInput`，沿用同一套幂等、未匹配暂存、超额进入人工复核的流程。
+   - `PAYMENT.CAPTURE.REVERSED`（资金因争议被冲回）按「全额退回」同步，同时标记争议。
+2. **争议同步**（Stripe 与 PayPal）
+   - 加法迁移：`order_disputes` 表，字段为 provider、provider_dispute_id（UNIQUE）、order_id、status（`open|won|lost|closed`）、reason、amount、currency、evidence_due_by、时间戳。
+   - Stripe 事件：`charge.dispute.created`、`charge.dispute.updated`、`charge.dispute.closed`（`won`/`lost`）、`charge.dispute.funds_withdrawn`、`charge.dispute.funds_reinstated`。
+   - PayPal 事件：`CUSTOMER.DISPUTE.CREATED`、`CUSTOMER.DISPUTE.UPDATED`、`CUSTOMER.DISPUTE.RESOLVED`。处理前都按 dispute id 回查 PayPal 确认（`GET /v1/customer/disputes/{id}`）。
+   - 每条事件都用一条语句 upsert，按事件时间单调推进，旧事件不能覆盖新状态。
+   - **后台展示**：订单列表加「争议」筛选与徽标；订单详情显示状态、原因、金额和举证截止日期，并附「去 Stripe/PayPal 处理」的链接（应诉在服务商后台完成，本店不代办）。
+   - **订单状态**：争议输掉、资金被扣回时，订单的已退款额按扣回金额同步，与退款共用对账逻辑。库存不自动回补，与现有退款的处理一致。
+   - 争议打开时，如果配置了邮件，给店主发一封通知。
+   - Stripe 和 PayPal 的 webhook 订阅中需要加入上述事件。`docs/PAYMENTS.md` 写明要勾选哪些事件。
+3. **不在本期**：支付宝和微信直连在服务商后台发起的退款（支付宝退款通知、微信 `REFUND.SUCCESS` 通知）。它们的格式与支付通知不同，作为下一步。
