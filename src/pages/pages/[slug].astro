@@ -7,7 +7,7 @@ import { getPublishedPageBySlug } from '../../features/pages/db';
 import { pageImageDimensions } from '../../features/media/db';
 import { getLocale } from '../../features/i18n/locales';
 import { renderMarkdown, markdownExcerpt } from '../../features/pages/markdown';
-import { normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
+import { layoutRenderOptions, normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
 
 const locale = getLocale(Astro.locals);
 const { slug } = Astro.params;
@@ -29,12 +29,13 @@ if (!page) {
 // One indexed read, on an edge-cached route, so body images can carry their
 // intrinsic size and stop shifting the layout when they load.
 const dimensions = await pageImageDimensions(env.DB, page.id);
+const layout = normalizePageLayout(page.layout);
 const html = renderMarkdown(page.body_markdown, {
   baseUrl: getConfig().images.baseUrl,
   dimensions,
+  ...layoutRenderOptions(layout),
 });
 const description = markdownExcerpt(page.body_markdown);
-const layout = normalizePageLayout(page.layout);
 ---
 
 <Layout title={page.title} description={description}>

@@ -53,6 +53,40 @@ export interface ProductCardModel {
   /** Availability as a boolean, deliberately not a quantity: exact stock counts
    *  stay private, and bucket-level changes avoid cache invalidation. */
   inStock: boolean;
+  /** Struck-through "was" price, formatted. Present only for a product WITHOUT
+   *  variants whose compare-at price really is above its price (a variant
+   *  product has a price range, so it gets `onSale` and no strike-through). */
+  compareAtPrice?: string;
+  /** Formatted difference between the was-price and the price ("Save $10"). */
+  savings?: string;
+  /** True when the product, or any of its variants, is on sale — the cue for a
+   *  sale badge. Absent (not false) otherwise. */
+  onSale?: boolean;
+  /** Approved-review average and count. Present ONLY when count >= 1; a product
+   *  with no reviews has no rating, never a zero one. Render it with the
+   *  <StoreRating> control, which owns the accessible name. */
+  rating?: StorefrontRating;
+}
+
+/** Average (one decimal, 1-5) and number of approved reviews. */
+export interface StorefrontRating {
+  value: number;
+  count: number;
+}
+
+/** One approved, verified-purchase review. `body` is PLAIN TEXT: print it as an
+ *  escaped text node (never `set:html`); keep line breaks with CSS. */
+export interface StorefrontReview {
+  /** `rev_` public ID. */
+  id: string;
+  author: string;
+  /** Integer 1-5. */
+  rating: number;
+  /** Localized display date. */
+  date: string;
+  /** ISO date (YYYY-MM-DD) for a `<time datetime>`. */
+  dateTime: string;
+  body: string | null;
 }
 
 /** A resolved navigation link. Targets are validated upstream, so a template
@@ -119,6 +153,51 @@ export interface StorefrontPaginationModel {
   items: StorefrontPaginationItem[];
 }
 
+/** An active filter, rendered as a removable chip (an ordinary link, so it works
+ *  without JavaScript). */
+export interface StorefrontFilterChip {
+  /** Stable key: `cat:<slug>`, `price`, or `stock`. */
+  key: string;
+  label: string;
+  /** Accessible name, e.g. "Remove filter: Apparel". */
+  ariaLabel: string;
+  /** The current URL minus this one condition (page reset, sort kept). */
+  removeHref: string;
+}
+
+export interface StorefrontFilterCategory {
+  /** Slug submitted as `cat`. */
+  value: string;
+  label: string;
+  checked: boolean;
+  /** Nesting depth, for indentation. */
+  depth: number;
+}
+
+/**
+ * Filter state for `/products` and `/categories/<slug>`. The form is a plain GET:
+ * field names are fixed (`cat`, `min`, `max`, `stock`) and `hidden` carries the
+ * sort state through. Render it with the <CatalogFilters> control, which owns
+ * those names.
+ */
+export interface StorefrontFiltersModel {
+  /** Form action: the current path. Submitting resets to page 1. */
+  action: string;
+  active: boolean;
+  /** Matching products across all pages. */
+  resultCount: number;
+  chips: StorefrontFilterChip[];
+  /** Everything cleared, sort kept; null when nothing is active. */
+  clearHref: string | null;
+  /** Category checkboxes; empty where categories are not a filter (category pages). */
+  categories: StorefrontFilterCategory[];
+  /** Current price bounds in whole major units ('' = unset). */
+  price: { min: string; max: string; currency: string };
+  inStock: boolean;
+  /** Sort state to resubmit with the form. */
+  hidden: Array<{ name: string; value: string }>;
+}
+
 /**
  * The catalog, rendered at both `/` and `/products`.
  *
@@ -136,6 +215,9 @@ export interface CatalogPageModel {
   products: ProductCardModel[];
   sort: StorefrontSortModel;
   pagination: StorefrontPaginationModel;
+  /** Present on `/products` only (not on `/`). Sort and pagination links
+   *  already carry the active filters. */
+  filters?: StorefrontFiltersModel;
 }
 
 /**
@@ -161,6 +243,13 @@ export interface StorefrontVariant {
   defaultSelected: boolean;
   /** Gallery anchor to scroll to when this variant is chosen; '' when none. */
   imageAnchor: string;
+  /** This variant's struck-through price, formatted; present only when it is
+   *  really above the variant's price. */
+  formattedCompareAtPrice?: string;
+  /** Raw minor units, for the live price script; display-only. */
+  compareAtPriceCents?: number;
+  /** Formatted difference between the was-price and this variant's price. */
+  savings?: string;
 }
 
 /** A checkbox add-on layered on the line price. */
@@ -192,6 +281,10 @@ export interface ProductPurchaseModel {
   variantLabel: string | null;
   variants: StorefrontVariant[];
   extras: StorefrontExtra[];
+  /** Upper bound for the quantity field (the per-line ceiling). The real limit
+   *  is the chosen variant's stock, which the server applies; exact stock is
+   *  deliberately never published here. */
+  maxQty?: number;
 }
 
 /** Metadata the ROUTE emits. Never handed to a template: escaping and canonical
@@ -223,6 +316,17 @@ export interface ProductDetailModel {
   currency: string;
   /** True when variants disagree on price, so the header reads "from …". */
   priceVaries: boolean;
+  /** Struck-through "was" price; present only for a product WITHOUT variants
+   *  that is really on sale. With variants, each `StorefrontVariant` carries its own. */
+  compareAtPrice?: string;
+  /** Formatted difference between the was-price and the price. */
+  savings?: string;
+  /** True when the product or any variant is on sale. Absent otherwise. */
+  onSale?: boolean;
+  /** Approved-review summary; present only when count >= 1. */
+  rating?: StorefrontRating;
+  /** Latest approved reviews (at most 10), newest first. */
+  reviews?: StorefrontReview[];
   soldOut: boolean;
   /** Low-stock nudge, already gated: never set for a product with variants. */
   lowStock: boolean;

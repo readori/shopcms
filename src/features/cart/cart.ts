@@ -9,11 +9,12 @@ import {
 } from '../products/variants';
 import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
 import { parseCartKey, lineUnitPriceCents } from './key';
+import { CART_QTY_LIMIT } from '../storefront/qty';
 
 const COOKIE = 'cart';
 /** Script-readable item count (see writeCart). Mirrors COOKIE's lifetime. */
 export const COUNT_COOKIE = 'cart_n';
-const MAX_QTY = 99;
+const MAX_QTY = CART_QTY_LIMIT;
 /**
  * Cookie format version. v2 = public-ID line keys stored as {v: 2, items: {key: qty}}.
  * Pre-cutover cookies were a bare {key: qty} map with numeric keys and have no

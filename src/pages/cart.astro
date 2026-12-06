@@ -7,6 +7,7 @@ import { shippingFor } from '../features/shipping/effective';
 import { shipmentWeightFor } from '../features/shipping/lines';
 import { stripeDestination } from '../features/shipping/destination';
 import ProductImage from '../features/products/ProductImage.astro';
+import CartQtyStepper from '../features/storefront/controls/CartQtyStepper.astro';
 import { enabledMethods, isMethodAvailable } from '../features/payments';
 import { catalogPath } from '../features/settings/home';
 import { getLocale } from '../features/i18n/locales';
@@ -120,25 +121,7 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
               </a>
 
               <div class="ml-auto flex items-center gap-4">
-                <form method="POST" action="/api/cart" class="flex items-center gap-2">
-                  <input type="hidden" name="_action" value="update" />
-                  <input type="hidden" name="key" value={l.key} />
-                  <input
-                    type="number"
-                    name="qty"
-                    min="0"
-                    max="99"
-                    value={l.qty}
-                    aria-label={t(locale, 'cart.quantity')}
-                    class="w-14 border-b border-line bg-transparent py-1 text-center tabular-nums focus:border-brand focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    class="text-xs uppercase tracking-widest text-faint hover:text-brand"
-                  >
-                    {t(locale, 'cart.update')}
-                  </button>
-                </form>
+                <CartQtyStepper lineKey={l.key} qty={l.qty} stock={l.availableStock} locale={locale} />
                 <span class="w-20 text-right tabular-nums">{formatPrice(l.lineTotalCents)}</span>
                 <form method="POST" action="/api/cart" class="flex items-center">
                   <input type="hidden" name="_action" value="remove" />

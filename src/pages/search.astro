@@ -6,6 +6,7 @@ import { localizeProducts } from '../features/i18n/content';
 import { productsInSharedCategories } from '../features/categories/db';
 import ProductCard from '#theme/ProductCard.astro';
 import { buildProductCard } from '../features/storefront/productCard';
+import { withCardExtras } from '../features/reviews/db';
 import { getConfig } from '../config';
 import { MAX_PUBLIC_PAGE, paginate, queryHref, requestedPage } from '../pagination';
 import Pagination from '../components/Pagination.astro';
@@ -65,10 +66,14 @@ const cardOptions = {
   delivery: Astro.locals.settings?.imageDelivery,
   sizes: '(min-width: 1024px) 352px, calc(50vw - 36px)',
 };
-const cards = products.map((product, i) =>
-  buildProductCard(product, { ...cardOptions, priority: i === 0 }),
-);
-const fillerCards = fillers.map((product) => buildProductCard(product, cardOptions));
+// Rating and sale columns for the cards: one query covering results and fillers.
+const withExtras = await withCardExtras(env.DB, [...products, ...fillers]);
+const cards = withExtras
+  .slice(0, products.length)
+  .map((product, i) => buildProductCard(product, { ...cardOptions, priority: i === 0 }));
+const fillerCards = withExtras
+  .slice(products.length)
+  .map((product) => buildProductCard(product, cardOptions));
 ---
 
 <Layout title={q ? t(locale, 'search.titleQuery', { q }) : t(locale, 'search.title')} noindex>

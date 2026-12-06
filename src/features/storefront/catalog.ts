@@ -1,8 +1,17 @@
 import type { D1Database } from '@cloudflare/workers-types';
-import { listProducts, countProducts } from '../products/db';
-import { listCategories, childrenOf } from '../categories/db';
+import { listCatalogProducts, countCatalogProducts } from '../products/db';
+import { listCategories, childrenOf, buildTree, flattenTree } from '../categories/db';
 import { orderByClause, parseStoreSortQuery, STORE_SORTS } from '../products/sort';
-import { MAX_PUBLIC_PAGE, paginate, queryHref } from '../../pagination';
+import { MAX_PUBLIC_PAGE, paginate } from '../../pagination';
+import {
+  NO_FILTERS,
+  buildFiltersModel,
+  listHref,
+  parseStorefrontFilters,
+  storefrontFilterClause,
+  EMPTY_FILTER_CLAUSE,
+  type StorefrontFilters,
+} from './filters';
 import { addCacheTags, productCacheTags } from '../cache/tags';
 import type { ImageDelivery } from '../products/image';
 import { buildProductCard } from './productCard';
@@ -44,6 +53,7 @@ export function buildSortModel(
   sort: string,
   dir: 'asc' | 'desc',
   locale: Locale = DEFAULT_LOCALE,
+  filters: StorefrontFilters = NO_FILTERS,
 ): StorefrontSortModel {
   return {
     options: STORE_SORTS.map((option) => {
@@ -53,7 +63,7 @@ export function buildSortModel(
       const nextDir = current ? (dir === 'asc' ? 'desc' : 'asc') : option.dir;
       return {
         label: t(locale, SORT_LABEL_KEYS[option.sort] ?? 'sort.newest'),
-        href: queryHref(base, { sort: option.sort, dir: nextDir }),
+        href: listHref(base, { sort: option.sort, dir: nextDir }, filters),
         current,
         direction: current ? dir : null,
       };
@@ -87,15 +97,21 @@ export function buildPaginationModel(
   totalPages: number,
   sort: string,
   dir: 'asc' | 'desc',
+  filters: StorefrontFilters = NO_FILTERS,
 ): StorefrontPaginationModel {
   // Defaults are omitted from the query so page 1 of the default sort is the
-  // bare path — the same URL the canonical points at.
+  // bare path — the same URL the canonical points at. Active filters ride along
+  // on every page link (and are dropped by the sort/clear links' own rules).
   const hrefFor = (target: number) =>
-    queryHref(base, {
-      sort: sort === 'newest' ? undefined : sort,
-      dir: dir === 'desc' ? undefined : dir,
-      page: target > 1 ? target : undefined,
-    });
+    listHref(
+      base,
+      {
+        sort: sort === 'newest' ? undefined : sort,
+        dir: dir === 'desc' ? undefined : dir,
+        page: target,
+      },
+      filters,
+    );
 
   const items: StorefrontPaginationItem[] =
     totalPages > 1
@@ -130,6 +146,9 @@ export interface CatalogPageOptions {
   heading: string;
   /** Render language; defaults to English. */
   locale?: Locale;
+  /** Offer filters (`/products` only). Off for `/`, where `min`/`max`/`stock`/`cat`
+   *  are ignored like any other unknown parameter. */
+  enableFilters?: boolean;
 }
 
 export async function loadCatalogPage(
@@ -143,8 +162,15 @@ export async function loadCatalogPage(
   const order = orderByClause(sort, dir);
   const locale = options.locale ?? DEFAULT_LOCALE;
 
+  const filters = options.enableFilters
+    ? parseStorefrontFilters(options.searchParams, { allowCategories: true })
+    : NO_FILTERS;
+  const clause = options.enableFilters
+    ? storefrontFilterClause(filters, options.currency)
+    : EMPTY_FILTER_CLAUSE;
+
   const [total, categories] = await Promise.all([
-    countProducts(db),
+    countCatalogProducts(db, clause),
     listCategories(db, locale),
   ]);
   const { page, offset, totalPages } = paginate(
@@ -153,7 +179,7 @@ export async function loadCatalogPage(
     PAGE_SIZE,
     MAX_PUBLIC_PAGE,
   );
-  const products = await listProducts(db, PAGE_SIZE, offset, order, locale);
+  const products = await listCatalogProducts(db, PAGE_SIZE, offset, order, locale, clause);
 
   addCacheTags(
     options.responseHeaders,
@@ -178,7 +204,25 @@ export async function loadCatalogPage(
         priority: index === 0,
       }),
     ),
-    sort: buildSortModel(options.base, sort, dir, locale),
-    pagination: buildPaginationModel(options.base, page, totalPages, sort, dir),
+    sort: buildSortModel(options.base, sort, dir, locale, filters),
+    pagination: buildPaginationModel(options.base, page, totalPages, sort, dir, filters),
+    ...(options.enableFilters
+      ? {
+          filters: buildFiltersModel({
+            base: options.base,
+            sort,
+            dir,
+            filters,
+            currency: options.currency,
+            resultCount: total,
+            categoryOptions: flattenTree(buildTree(categories)).map((c) => ({
+              slug: c.slug,
+              name: c.name,
+              depth: c.depth,
+            })),
+            locale,
+          }),
+        }
+      : {}),
   };
 }

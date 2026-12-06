@@ -2,6 +2,8 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { withPublicId } from '../ids/publicId.ts';
 import { DEFAULT_LOCALE, type Locale } from '../i18n/locales.ts';
 import { localizeProduct, localizeProducts } from '../i18n/content.ts';
+import { CARD_EXTRA_COLUMNS, RATING_AGGREGATE_JOIN } from '../reviews/sql.ts';
+import { EMPTY_FILTER_CLAUSE, type FilterClause } from '../storefront/filters.ts';
 
 export interface Product {
   id: number;
@@ -10,6 +12,8 @@ export interface Product {
   slug: string;
   description: string | null;
   price_cents: number;
+  /** Struck-through "was" price in minor units (migration 0041); only a sale when > price_cents. */
+  compare_at_price?: number | null;
   currency: string;
   image_key: string | null;
   stock: number;
@@ -31,6 +35,12 @@ export interface Product {
   name_zh?: string | null;
   description_zh?: string | null;
   created_at: string;
+  /** Card-only columns, present on rows loaded by the catalog queries (see
+   *  features/reviews/sql.ts): approved-review aggregate and variant sale info. */
+  rating_avg?: number | null;
+  rating_count?: number | null;
+  variant_count?: number | null;
+  variant_sale_count?: number | null;
 }
 
 /** Scalar fields parsed from the product form (image handled separately). */
@@ -38,6 +48,8 @@ export interface ProductFields {
   name: string;
   description: string | null;
   price_cents: number;
+  /** NULL/omitted = no sale. */
+  compare_at_price?: number | null;
   currency: string;
   stock: number;
   active: number;
@@ -75,6 +87,48 @@ export async function listProducts(
 export async function countProducts(db: D1Database): Promise<number> {
   const row = await db
     .prepare('SELECT COUNT(*) AS n FROM products WHERE active = 1')
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/**
+ * A page of active products as storefront CARDS (ADR-002): the same rows as
+ * listProducts plus the card-only columns — approved-review aggregate and
+ * variant sale counts — through ONE LEFT JOINed aggregate, so a page of cards
+ * never costs a query per card. `filter` is the storefront filter clause
+ * (features/storefront/filters.ts); pass the SAME value to countCatalogProducts
+ * so the pager matches the list. listProducts stays untouched for the bulk
+ * readers (sitemap, llms.txt, API) that do not need any of this.
+ */
+export async function listCatalogProducts(
+  db: D1Database,
+  limit: number,
+  offset = 0,
+  orderBy = 'created_at DESC',
+  locale: Locale = DEFAULT_LOCALE,
+  filter: FilterClause = EMPTY_FILTER_CLAUSE,
+): Promise<Product[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT p.*, ${CARD_EXTRA_COLUMNS}
+         FROM products p
+         ${RATING_AGGREGATE_JOIN}
+        WHERE p.active = 1${filter.sql}
+        ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+    )
+    .bind(...filter.params, limit, offset)
+    .all<Product>();
+  return localizeProducts(results ?? [], locale);
+}
+
+/** Total active products matching the storefront filter (for pagination). */
+export async function countCatalogProducts(
+  db: D1Database,
+  filter: FilterClause = EMPTY_FILTER_CLAUSE,
+): Promise<number> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM products p WHERE p.active = 1${filter.sql}`)
+    .bind(...filter.params)
     .first<{ n: number }>();
   return row?.n ?? 0;
 }
@@ -421,11 +475,11 @@ export async function createProduct(db: D1Database, p: ProductInput): Promise<nu
   return withPublicId('product', async (publicId) => {
     const row = await db
       .prepare(
-        `INSERT INTO products (name, slug, description, price_cents, currency, image_key, stock, active, weight_grams, requires_shipping, public_id, name_zh, description_zh)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO products (name, slug, description, price_cents, currency, image_key, stock, active, weight_grams, requires_shipping, public_id, name_zh, description_zh, compare_at_price)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          RETURNING id`,
       )
-      .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, publicId, p.name_zh ?? null, p.description_zh ?? null)
+      .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, publicId, p.name_zh ?? null, p.description_zh ?? null, p.compare_at_price ?? null)
       .first<{ id: number }>();
     return row!.id;
   });
@@ -436,10 +490,10 @@ export async function updateProduct(db: D1Database, id: number, p: ProductInput)
     .prepare(
       `UPDATE products
          SET name = ?, slug = ?, description = ?, price_cents = ?, currency = ?, image_key = ?, stock = ?, active = ?,
-             weight_grams = ?, requires_shipping = ?, name_zh = ?, description_zh = ?
+             weight_grams = ?, requires_shipping = ?, name_zh = ?, description_zh = ?, compare_at_price = ?
        WHERE id = ?`,
     )
-    .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, p.name_zh ?? null, p.description_zh ?? null, id)
+    .bind(p.name, p.slug, p.description, p.price_cents, p.currency, p.image_key, p.stock, p.active, p.weight_grams, p.requires_shipping, p.name_zh ?? null, p.description_zh ?? null, p.compare_at_price ?? null, id)
     .run();
 }
 

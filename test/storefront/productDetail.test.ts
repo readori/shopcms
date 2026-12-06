@@ -113,7 +113,9 @@ describe('the purchase form', () => {
     expect(html).toContain('name="product_id" value="prod_k7m2qx8vn6"');
     expect(html).toContain('value="var_aaaaaaaaaa"');
     expect(html).toContain('value="xtra_cccccccccc"');
-    expect(html).not.toMatch(/value="\d+"/);
+    // The quantity field (ADR-002 §4) legitimately defaults to value="1"; every
+    // OTHER numeric value attribute would still be a leaked row id.
+    expect(html.replace(/<input[^>]*name="qty"[^>]*>/, '')).not.toMatch(/value="\d+"/);
   });
 
   it('keeps the field names the cart API parses', async () => {

@@ -1,0 +1,111 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import { formatDate, getConfig } from '../../../config';
+import {
+  countReviewsByStatus,
+  listReviews,
+  REVIEW_STATUSES,
+  type ReviewStatus,
+} from '../../../features/reviews/db';
+import { paginate, queryHref } from '../../../pagination';
+import Pagination from '../../../components/Pagination.astro';
+
+// Verified-purchase reviews waiting for, or past, moderation. Merchants can only
+// approve or hide what buyers wrote — there is no "add review" here on purpose.
+const requested = Astro.url.searchParams.get('status');
+const status: ReviewStatus | null = REVIEW_STATUSES.includes(requested as ReviewStatus)
+  ? (requested as ReviewStatus)
+  : null;
+const counts = await countReviewsByStatus(env.DB);
+const total = status ? counts[status] : counts.pending + counts.approved + counts.hidden;
+const PAGE_SIZE = 30;
+const { page, offset, totalPages } = paginate(Astro.url.searchParams, total, PAGE_SIZE);
+const reviews = await listReviews(env.DB, status, PAGE_SIZE, offset);
+const hrefFor = (p: number) => queryHref('/admin/reviews', { status, page: p > 1 ? p : undefined });
+const timeZone = Astro.locals.settings?.timeZone ?? getConfig().timeZone;
+
+const tabs: { key: ReviewStatus | null; label: string; n: number }[] = [
+  { key: null, label: 'All', n: counts.pending + counts.approved + counts.hidden },
+  { key: 'pending', label: 'Pending', n: counts.pending },
+  { key: 'approved', label: 'Approved', n: counts.approved },
+  { key: 'hidden', label: 'Hidden', n: counts.hidden },
+];
+const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(5 - n);
+---
+
+<AdminLayout title="Reviews" active="reviews">
+  <h1 class="mb-2 font-serif text-3xl tracking-tight">Reviews</h1>
+  <p class="mb-6 text-sm text-gray-500">
+    Written by verified buyers from their order page. Approve to publish (it then counts toward the
+    product's rating); hide to take it down. Reviews cannot be created or edited here.
+  </p>
+
+  <nav aria-label="Review status" class="mb-6 flex flex-wrap gap-4 text-sm">
+    {
+      tabs.map((tab) => (
+        <a
+          href={queryHref('/admin/reviews', { status: tab.key })}
+          aria-current={tab.key === status ? 'page' : undefined}
+          class={`border-b pb-0.5 hover:text-brand ${tab.key === status ? 'border-brand text-brand' : 'border-transparent text-gray-500'}`}
+        >
+          {tab.label} <span class="tabular-nums">({tab.n})</span>
+        </a>
+      ))
+    }
+  </nav>
+
+  <ul class="divide-y divide-line border-y border-line" data-review-list>
+    {
+      reviews.map((r) => (
+        <li class="py-5" data-review-row data-status={r.status}>
+          <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <span class="text-amber-600" aria-label={`${r.rating} out of 5`}>{stars(r.rating)}</span>
+            <strong>{r.author_name}</strong>
+            <span class="text-xs uppercase tracking-widest text-gray-400">{r.status}</span>
+            <span class="text-xs text-gray-400">
+              {formatDate(r.created_at, { dateStyle: 'medium' }, timeZone)} · {r.locale}
+            </span>
+          </div>
+          <p class="mt-1 text-sm">
+            {r.product_public_id ? (
+              <a href={`/admin/products/${r.product_public_id}/edit`} class="text-accent hover:underline">
+                {r.product_name}
+              </a>
+            ) : (
+              <span>{r.product_name ?? 'Deleted product'}</span>
+            )}
+          </p>
+          {/* Plain text, escaped by Astro; pre-line keeps the buyer's line breaks. */}
+          {r.body && <p class="mt-2 max-w-prose text-sm" style="white-space: pre-line">{r.body}</p>}
+          <form method="POST" action={`/api/admin/reviews/${r.public_id}`} class="mt-3 flex gap-3">
+            <input type="hidden" name="back" value={status ?? ''} />
+            {r.status !== 'approved' && (
+              <button
+                type="submit"
+                name="_action"
+                value="approve"
+                class="rounded-md bg-brand px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-on-brand hover:bg-brand-hover"
+              >
+                Approve
+              </button>
+            )}
+            {r.status !== 'hidden' && (
+              <button
+                type="submit"
+                name="_action"
+                value="hide"
+                class="rounded-md border border-line px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-gray-600 hover:border-brand"
+              >
+                Hide
+              </button>
+            )}
+          </form>
+        </li>
+      ))
+    }
+    {reviews.length === 0 && <li class="py-8 text-center text-gray-400">No reviews yet.</li>}
+  </ul>
+
+  <Pagination page={page} totalPages={totalPages} hrefFor={hrefFor} />
+</AdminLayout>

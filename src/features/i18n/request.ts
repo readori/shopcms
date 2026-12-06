@@ -40,8 +40,8 @@ export function strippedUrl(url: URL, path: string): URL {
   return new URL(`${path}${url.search}`, url);
 }
 
-/** Storefront POST endpoints whose redirects should stay in the shopper's language. */
-const LOCALE_AWARE_POSTS = new Set(['/api/cart', '/api/checkout']);
+/** Storefront POST endpoints whose redirects (and stored locale) follow the shopper's language. */
+const LOCALE_AWARE_POSTS = new Set(['/api/cart', '/api/checkout', '/api/reviews']);
 
 /**
  * `/api/cart` and `/api/checkout` are not localizable URLs, so the language of a

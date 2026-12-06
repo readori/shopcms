@@ -1,6 +1,8 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { Product } from '../products/db';
 import { withPublicId } from '../ids/publicId.ts';
+import { CARD_EXTRA_COLUMNS, RATING_AGGREGATE_JOIN } from '../reviews/sql.ts';
+import { EMPTY_FILTER_CLAUSE, type FilterClause } from '../storefront/filters.ts';
 import { DEFAULT_LOCALE, type Locale } from '../i18n/locales.ts';
 import {
   localizeCategory,
@@ -288,7 +290,11 @@ export async function setProductCategories(
   await db.batch(stmts);
 }
 
-/** A page of active products in a category, including descendant categories. */
+/**
+ * A page of active products in a category, including descendant categories.
+ * Same card columns and optional `filter` as listProducts (one LEFT JOIN, no
+ * per-card queries); pass the same filter to countProductsInCategory.
+ */
 export async function productsInCategory(
   db: D1Database,
   categoryId: number,
@@ -296,21 +302,24 @@ export async function productsInCategory(
   offset = 0,
   orderBy = 'created_at DESC',
   locale: Locale = DEFAULT_LOCALE,
+  filter: FilterClause = EMPTY_FILTER_CLAUSE,
 ): Promise<Product[]> {
   const { results } = await db
     .prepare(
       `WITH RECURSIVE sub(id) AS (
-         SELECT id FROM categories WHERE id = ?1
+         SELECT id FROM categories WHERE id = ?
          UNION ALL
          SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
        )
-       SELECT DISTINCT p.* FROM products p
+       SELECT DISTINCT p.*, ${CARD_EXTRA_COLUMNS}
+       FROM products p
+       ${RATING_AGGREGATE_JOIN}
        JOIN product_categories pc ON pc.product_id = p.id
-       WHERE pc.category_id IN (SELECT id FROM sub) AND p.active = 1
+       WHERE pc.category_id IN (SELECT id FROM sub) AND p.active = 1${filter.sql}
        ORDER BY ${orderBy}
-       LIMIT ?2 OFFSET ?3`,
+       LIMIT ? OFFSET ?`,
     )
-    .bind(categoryId, limit, offset)
+    .bind(categoryId, ...filter.params, limit, offset)
     .all<Product>();
   return localizeProducts(results ?? [], locale);
 }
@@ -319,19 +328,20 @@ export async function productsInCategory(
 export async function countProductsInCategory(
   db: D1Database,
   categoryId: number,
+  filter: FilterClause = EMPTY_FILTER_CLAUSE,
 ): Promise<number> {
   const row = await db
     .prepare(
       `WITH RECURSIVE sub(id) AS (
-         SELECT id FROM categories WHERE id = ?1
+         SELECT id FROM categories WHERE id = ?
          UNION ALL
          SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id
        )
        SELECT COUNT(DISTINCT p.id) AS n FROM products p
        JOIN product_categories pc ON pc.product_id = p.id
-       WHERE pc.category_id IN (SELECT id FROM sub) AND p.active = 1`,
+       WHERE pc.category_id IN (SELECT id FROM sub) AND p.active = 1${filter.sql}`,
     )
-    .bind(categoryId)
+    .bind(categoryId, ...filter.params)
     .first<{ n: number }>();
   return row?.n ?? 0;
 }

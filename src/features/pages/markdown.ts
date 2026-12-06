@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it';
 import type { MarkdownIt as MarkdownItInstance, Token } from 'markdown-it';
 import { mediaUrl } from '../media/url.ts';
+import { faqTransform, type TokenCtor } from './faq.ts';
 
 /**
  * Server-only Markdown renderer, shared by the storefront route and the admin
@@ -76,6 +77,12 @@ export interface RenderOptions {
    * behaviour, so a page mixing measured and unmeasured images still works.
    */
   dimensions?: Map<string, { width: number; height: number }>;
+  /**
+   * Turn each top-level `##` section into `<details><summary>` (the `faq` page
+   * layout). A token-level rearrangement after parsing — see faq.ts — so
+   * `html: false` still governs every character of author text.
+   */
+  faq?: boolean;
 }
 
 /**
@@ -144,7 +151,17 @@ export function renderMarkdown(markdown: string, options: RenderOptions = {}): s
     };
   }
 
-  return instance.render(markdown);
+  if (!options.faq) return instance.render(markdown);
+
+  const env = {};
+  const tokens = instance.parse(markdown, env);
+  const Ctor = tokens[0]?.constructor;
+  if (!Ctor) return '';
+  return instance.renderer.render(
+    faqTransform(tokens, Ctor as TokenCtor),
+    instance.options,
+    env,
+  );
 }
 
 /**

@@ -137,6 +137,8 @@ describe('localeFromReferer', () => {
     expect(localeFromReferer('POST', '/api/cart', 'https://evil.example/zh/cart', origin)).toBe('en');
     expect(localeFromReferer('POST', '/api/cart', `${origin}/zh/admin`, origin)).toBe('en');
     expect(localeFromReferer('POST', '/api/cart', null, origin)).toBe('en');
+    // the review form posts from /zh/order/<token>: its redirect and the stored locale follow
+    expect(localeFromReferer('POST', '/api/reviews', `${origin}/zh/order/otk_x`, origin)).toBe('zh');
     expect(localeFromReferer('POST', '/api/cart', 'not a url', origin)).toBe('en');
   });
 });

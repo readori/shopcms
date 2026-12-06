@@ -2,7 +2,7 @@
 import { env } from 'cloudflare:workers';
 import Layout from '../../layouts/Layout.astro';
 import { formatPrice, getConfig } from '../../config';
-import { getOrderByPublicId, listOrderItems } from '../../features/orders/db';
+import { getOrderByPublicId, listOrderItems, listOrderItemsWithImages } from '../../features/orders/db';
 import { orderNumber } from '../../features/orders/number';
 import { isLegacyPublicId, publicIdToken } from '../../features/ids/publicId.ts';
 import { isAccessToken } from '../../features/ids/token.ts';
@@ -11,6 +11,9 @@ import { clearCart } from '../../features/cart/cart';
 import { catalogPath } from '../../features/settings/home';
 import { getLocale, localePrefix } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
+import ReviewForm from '../../features/reviews/ReviewForm.astro';
+import { reviewedProductIds } from '../../features/reviews/db';
+import { isReviewSuccess, parseReviewOutcome } from '../../features/reviews/outcome';
 
 const locale = getLocale(Astro.locals);
 
@@ -59,6 +62,24 @@ const PAYMENT_LABELS: Record<string, string> = {
 const paymentLabel = order?.payment_method ? PAYMENT_LABELS[order.payment_method] ?? null : null;
 // The catalog is at / until the home page is pointed elsewhere.
 const shopHref = catalogPath(Astro.locals.settings?.homePage);
+
+// ── Reviews block (ADR-002 §2) ────────────────────────────────────────────────
+// A paid order's holder may review each purchased product once. Items already
+// reviewed (any status) drop out; a product that no longer exists cannot be
+// reviewed. The outcome of the last submission arrives as a whitelisted code.
+const reviewOutcome = parseReviewOutcome(Astro.url.searchParams.get('review'));
+let reviewable: { productId: string; name: string }[] = [];
+if (order && order.status === 'paid' && token) {
+  const done = await reviewedProductIds(env.DB, order.id);
+  const seen = new Set<number>();
+  for (const it of await listOrderItemsWithImages(env.DB, order.id)) {
+    if (it.product_id == null || !it.product_public_id) continue;
+    if (done.has(it.product_id) || seen.has(it.product_id)) continue;
+    seen.add(it.product_id);
+    reviewable.push({ productId: it.product_public_id, name: it.name });
+  }
+}
+// ── end reviews block (data) ──────────────────────────────────────────────────
 ---
 
 <Layout title={order ? t(locale, 'order.confirmedTitle') : t(locale, 'order.confirmingTitle')} noindex>
@@ -140,6 +161,32 @@ const shopHref = catalogPath(Astro.locals.settings?.homePage);
                 })}
           </p>
         )}
+        {/* ── Reviews block (ADR-002 §2): verified buyers only ── */}
+        {(reviewable.length > 0 || reviewOutcome) && (
+          <section id="reviews" class="order-reviews mt-10" data-order-reviews aria-labelledby="order-reviews-title">
+            <h2 id="order-reviews-title" class="font-serif text-2xl">{t(locale, 'review.heading')}</h2>
+            {reviewOutcome && (
+              <p
+                role={isReviewSuccess(reviewOutcome) ? 'status' : 'alert'}
+                class="mt-3 text-sm"
+                data-review-outcome={reviewOutcome}
+              >
+                {t(locale, `review.outcome.${reviewOutcome}` as any)}
+              </p>
+            )}
+            {reviewable.length > 0 && (
+              <Fragment>
+                <p class="mt-2 text-sm text-muted">{t(locale, 'review.intro')}</p>
+                <div class="mt-4 space-y-4">
+                  {reviewable.map((item) => (
+                    <ReviewForm token={token!} productId={item.productId} productName={item.name} locale={locale} />
+                  ))}
+                </div>
+              </Fragment>
+            )}
+          </section>
+        )}
+        {/* ── end reviews block ── */}
         <a href={shopHref} class="mt-6 inline-block text-accent hover:underline">
           &larr; {t(locale, 'order.continue')}
         </a>

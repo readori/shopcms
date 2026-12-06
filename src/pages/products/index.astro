@@ -5,6 +5,7 @@ import ProductList from '../../features/products/ProductList.astro';
 import { publicOrigin } from '../../features/http/origin';
 import { getLocale } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
+import { hasStorefrontFilters, parseStorefrontFilters } from '../../features/storefront/filters';
 
 /**
  * The catalog's own URL.
@@ -22,8 +23,16 @@ const homeIsOverridden = !!Astro.locals.settings?.homePage;
 const canonical = homeIsOverridden
   ? undefined
   : new URL('/', publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN)).href;
+
+// A filtered view is a thin slice of the same catalog: keep it out of the index
+// but let crawlers follow its links (`noindex,follow`). The canonical already
+// carries no query string (Layout builds it from the path), so every filter and
+// sort combination points back at the unfiltered list.
+const filtered = hasStorefrontFilters(
+  parseStorefrontFilters(Astro.url.searchParams, { allowCategories: true }),
+);
 ---
 
-<Layout title={t(locale, 'catalog.heading')} canonical={canonical}>
-  <ProductList />
+<Layout title={t(locale, 'catalog.heading')} canonical={canonical} noindex={filtered}>
+  <ProductList filters />
 </Layout>

@@ -51,3 +51,23 @@
 | `src/features/products/ProductForm.astro`、`src/features/products/form.ts`、`src/features/categories/CategoryForm.astro`、`src/features/categories/form.ts`、`src/pages/api/admin/categories*.ts` | 后台「中文 / Chinese」字段组；解析与写入 | 2b 后台录入 |
 | `src/pages/admin/pages/[id]/edit.astro`、`src/pages/admin/navigation.astro`、`src/pages/api/admin/navigation.ts` | 页面编辑器加中文标题/正文（预览走同一服务端渲染端点）；菜单项编辑与新增加中文标签 | 同上 |
 | `scripts/seed-storefront-states.sh`、`scripts/seed-zh-content.sql`（新增） | 本地种子加中文内容（Sample Tee/Mug、Apparel、About、菜单标签） | 截图要能看到中文内容 |
+| `migrations/0041_sale_price_and_reviews.sql`（新增） | `products.compare_at_price`、`product_variants.compare_at_price`（可空 INTEGER）；`reviews` 表（UNIQUE(order_id, product_id)、rating CHECK 1–5、status 默认 pending）及索引 | ADR-002 §1/§2，只增不改 |
+| `src/features/ids/publicId.ts` | `PUBLIC_ID_PREFIXES` 增加 `review: 'rev'` | 评价的 `rev_` 公开 ID（后台接口不收数字行 ID） |
+| `src/features/products/db.ts` | `Product`/`ProductFields` 加 `compare_at_price` 与卡片专用列；`createProduct`/`updateProduct` 写入；新增 `listCatalogProducts`/`countCatalogProducts`（LEFT JOIN 评分聚合 + 筛选子句），`listProducts`/`countProducts` 不变 | 促销价；店面卡片评分与筛选，批量读取方（sitemap/llms/API）不受影响 |
+| `src/features/products/form.ts`、`src/features/products/ProductForm.astro`、`src/features/products/variants.ts`、`src/pages/admin/products/[id]/edit.astro`、`src/pages/api/admin/products/[id].ts` | 后台加「Compare-at price」字段（商品与规格行 `v_compare`），保存前校验必须高于现价；规格读写 `compare_at_price`；`validateVariantCompareAt` 在首次写入前运行 | ADR-002 §1 |
+| `src/features/categories/db.ts` | `productsInCategory`/`countProductsInCategory` 接受可选筛选子句，列表带卡片列（LEFT JOIN 聚合）；占位符由 `?1..?3` 改为顺序 `?` | 品类页筛选与评分，不做 N+1 |
+| `src/features/storefront/catalog.ts`、`models.ts`、`productCard.ts`、`productDetail.ts` | 目录用 `listCatalogProducts` 并解析筛选；排序/分页链接保留筛选；`CatalogPageModel.filters`；卡片 `compareAtPrice/savings/onSale/rating`；详情 `compareAtPrice/savings/onSale/rating/reviews`、规格原价、`purchase.maxQty`；相关商品用 `withCardExtras` | ADR-002 §1–4 |
+| `src/features/storefront/controls/ProductPurchaseForm.astro` | 加数量输入 `qty`；规格行显示原价并带 `data-compare-at` | ADR-002 §1/§4 |
+| `src/features/storefront/controls/{CatalogFilters,StoreRating,ProductReviews,CartQtyStepper}.astro`、`src/features/storefront/{filters,qty}.ts`、`src/features/reviews/*`、`src/features/pages/faq.ts`、`src/features/products/salePrice.ts`（新增，本店文件） | 筛选/评分/评价/步进器控件与纯模块 | ADR-002 |
+| `src/features/products/ProductList.astro`、`src/pages/products/index.astro`、`src/pages/categories/[slug].astro` | `/products` 与品类页渲染筛选栏（`.catalog-layout` 包装）；有筛选时 `noindex,follow`（canonical 本就不含查询串）；排序/分页保留筛选 | ADR-002 §3 |
+| `src/pages/search.astro` | 卡片用 `withCardExtras` 补评分/促销列（一次查询） | 搜索卡片评分 |
+| `src/pages/products/[slug].astro` | 详情页下方渲染已通过评价；价格脚本更新所选规格的原价/省额（`[data-compare-at-display]`、`[data-savings-display]`） | ADR-002 §1/§2 |
+| `src/pages/api/cart.ts`、`src/features/cart/cart.ts` | add 接受 `qty`，按库存与上限钳制（`addedQty`）；update 优先读 `step`（−/+ 按钮），否则 `qty`；上限常量取自 `storefront/qty.ts` | ADR-002 §4。按钮不能也叫 `qty`，否则与数字框冲突 |
+| `src/pages/cart.astro`、`src/pages/partials/cart.astro` | 更新表单换成 `CartQtyStepper`（−/+ 提交按钮，到 1/上限时禁用，「最多 N 件」）。只动数量表单，不碰支付方式按钮 | ADR-002 §4 |
+| `src/layouts/Layout.astro` | 抽屉脚本 `new FormData(form, e.submitter)`，让 −/+ 按钮的值随表单提交 | 否则抽屉里点 −/+ 不带目标数量 |
+| `src/pages/api/reviews.ts`（新增）、`src/pages/order/[token].astro` | 评价提交接口（订单 token → 已付款 → 商品在订单中 → Turnstile → 单条 `INSERT … ON CONFLICT DO NOTHING`）；订单页末尾独立的评价区块 | ADR-002 §2 |
+| `src/layouts/AdminLayout.astro`、`src/pages/admin/reviews/index.astro`、`src/pages/api/admin/reviews/[id].ts`（新增） | 后台「Reviews」导航与审核页；通过/隐藏都清除商品与目录缓存标签 | ADR-002 §2 |
+| `src/features/auth/rateLimit.ts`、`src/features/i18n/request.ts` | `/api/reviews` 入 checkout 限流桶；按同源 Referer 判断语言（重定向与评价 locale） | 防刷评价；中文订单页保持中文 |
+| `src/features/pages/layouts.ts`、`markdown.ts`、`src/pages/pages/[slug].astro`、`src/pages/api/admin/pages/preview.ts` | 新增 `faq` 版式；`renderMarkdown({ faq })` 在解析后对 token 流把 `##` 段落变为 `<details><summary>`；店面与后台预览共用 `layoutRenderOptions()`；`html:false` 不变 | ADR-002 §5 |
+| `src/features/i18n/messages/en.ts`、`zh.ts` | 文件末尾新增一段 ADR-002 文案键（促销、评分、评价、筛选、数量） | 双语 |
+| `test/storefront/productDetailLoader.test.ts`、`test/storefront/productDetail.test.ts` | 加载器测试 mock 评价读取；表单测试的「不得出现数字 value」断言排除新的 `qty` 输入 | 加载器多了评价读取；数量框默认 value=1 是 ADR 的新行为，其余数字值仍禁止 |

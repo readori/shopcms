@@ -1,0 +1,55 @@
+---
+import type { StorefrontRating } from '../models';
+import { starStates } from '../../reviews/rating';
+import { DEFAULT_LOCALE, type Locale } from '../../i18n/locales';
+import { tn } from '../../i18n/t';
+
+/**
+ * Read-only star rating. Owns the accessible name — "Rated 4.8 out of 5 from 12
+ * reviews" / 「4.8 分，共 12 条评价」 — which is set on one `role="img"` element so
+ * assistive tech reads the sentence once, while the visual pieces (stars, number,
+ * count) are `aria-hidden`.
+ *
+ * Styling hooks: `.store-rating`, `[data-rating]`, `.store-rating__star` with
+ * `data-state="full|half|empty"`, `.store-rating__value`, `.store-rating__count`.
+ * Render it only when the model has a rating (count >= 1).
+ */
+interface Props {
+  rating: StorefrontRating;
+  /** Hide the "(12)" count, e.g. on dense cards. */
+  hideCount?: boolean;
+  /** Override the accessible name (a single review is "Rated 4 out of 5", not
+   *  "…from 1 review"). Defaults to the aggregate sentence. */
+  label?: string;
+  class?: string;
+  locale?: Locale;
+}
+
+const {
+  rating,
+  hideCount = false,
+  label: labelOverride,
+  class: className = '',
+  locale = DEFAULT_LOCALE,
+} = Astro.props;
+const label =
+  labelOverride ?? tn(locale, 'rating.aria', rating.count, { value: rating.value.toFixed(1) });
+---
+
+<span
+  class:list={['store-rating inline-flex items-center gap-1', className]}
+  data-rating={rating.value}
+  data-rating-count={rating.count}
+  role="img"
+  aria-label={label}
+>
+  <span class="store-rating__stars" aria-hidden="true">
+    {
+      starStates(rating.value).map((state) => (
+        <span class="store-rating__star" data-state={state}>★</span>
+      ))
+    }
+  </span>
+  <span class="store-rating__value" aria-hidden="true">{rating.value.toFixed(1)}</span>
+  {!hideCount && <span class="store-rating__count" aria-hidden="true">({rating.count})</span>}
+</span>

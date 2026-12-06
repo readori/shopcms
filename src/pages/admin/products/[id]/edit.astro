@@ -374,6 +374,20 @@ const weightRequired = zonesRequireWeight(shippingFor(Astro.locals.settings).con
               />
             </label>
             <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
+              Compare at
+              <input
+                form="product-form"
+                type="number"
+                name="v_compare"
+                min="0"
+                step={priceStep}
+                value={v?.compare_at_price != null ? major(v.compare_at_price) : ''}
+                placeholder="no sale"
+                title="Struck-through was-price; must be higher than this variant's price. Blank = no sale."
+                class="w-28 rounded-md border border-line bg-transparent px-3 py-1.5 text-sm tracking-normal text-gray-900 focus:border-brand focus:outline-none"
+              />
+            </label>
+            <label class="flex flex-col gap-1 text-[10px] uppercase tracking-widest text-gray-400">
               Stock
               <input
                 form="product-form"

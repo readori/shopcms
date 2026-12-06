@@ -7,6 +7,7 @@ import { getConfig } from '../../config';
 import { publicOrigin } from '../../features/http/origin';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
 import { getLocale, localePrefix } from '../../features/i18n/locales';
+import ProductReviews from '../../features/storefront/controls/ProductReviews.astro';
 
 const locale = getLocale(Astro.locals);
 
@@ -41,6 +42,11 @@ if (loaded.backfillRelated) {
 
 <Layout title={seo.title} description={seo.description ?? undefined} image={seo.imagePath}>
   <ProductDetail model={{ ...model, locale }} purchase={purchase} />
+
+  {/* Approved verified-purchase reviews (ADR-002 §2). Rendered by the route, below
+      the theme's detail template, so every theme shows them; a theme styles it
+      through [data-product-reviews] and the .product-reviews__* hooks. */}
+  <ProductReviews rating={model.rating} reviews={model.reviews ?? []} locale={locale} />
 
   <script is:inline type="application/ld+json" set:html={seo.jsonLd} />
 
@@ -77,6 +83,24 @@ if (loaded.backfillRelated) {
           cents += Number(e.getAttribute('data-price')) || 0;
         }
         out.textContent = fmt.format(cents / divisor);
+        // Sale display for the chosen variant (extras shift both prices equally,
+        // so the saving is the variant's own). Themes opt in by rendering
+        // [data-compare-at-display] / [data-savings-display] (hidden by default).
+        const was = document.querySelector('[data-compare-at-display]');
+        const save = document.querySelector('[data-savings-display]');
+        if (was instanceof HTMLElement || save instanceof HTMLElement) {
+          const base0 = v ? Number(v.getAttribute('data-price')) : base;
+          const cmp = v ? Number(v.getAttribute('data-compare-at') || '0') : 0;
+          const onSale = cmp > base0;
+          if (was instanceof HTMLElement) {
+            was.hidden = !onSale;
+            if (onSale) was.textContent = fmt.format((cmp + (cents - base0)) / divisor);
+          }
+          if (save instanceof HTMLElement) {
+            save.hidden = !onSale;
+            if (onSale) save.textContent = fmt.format((cmp - base0) / divisor);
+          }
+        }
         if (scroll && v) showImage(v.getAttribute('data-image-id') || '');
       };
       // Sync price + carousel to the default-selected variant on load, and on every

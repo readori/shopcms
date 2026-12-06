@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { readCart, writeCart, CART_QTY_MAX } from '../../features/cart/cart';
 import { cartKey, parseCartKey } from '../../features/cart/key';
+import { addedQty } from '../../features/storefront/qty';
 import { getProductByPublicId } from '../../features/products/db';
 import { listVariants, getExtrasByPublicIds } from '../../features/products/variants';
 import { parsePublicId } from '../../features/ids/publicId.ts';
@@ -32,7 +33,10 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       if (action === 'remove') {
         delete cart[key];
       } else {
-        const qty = Number(form.get('qty'));
+        // The −/+ buttons submit the target quantity as `step`; manual entry and
+        // plain Update submit `qty`. (Both exist because a button named `qty`
+        // would collide with the number field — see CartQtyStepper.)
+        const qty = Number(form.get('step') ?? form.get('qty'));
         if (Number.isInteger(qty) && qty > 0) cart[key] = Math.min(qty, CART_QTY_MAX);
         else delete cart[key];
       }
@@ -49,6 +53,8 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
   // Variant is required when the product has any.
   const variants = await listVariants(env.DB, product.id);
   let variantPublicId: string | null = null;
+  // Stock of what is being bought — the variant's when there is one — caps `qty`.
+  let availableStock = product.stock;
   if (variants.length > 0) {
     const wanted = parsePublicId(form.get('variant_id'), 'variant');
     const chosen = wanted ? variants.find((v) => v.public_id === wanted) : undefined;
@@ -61,6 +67,7 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
       );
     }
     variantPublicId = chosen.public_id;
+    availableStock = chosen.stock;
   }
 
   // Extras: keep only valid, active ones that belong to the product.
@@ -77,7 +84,9 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect }) => {
     variantPublicId,
     extras.flatMap((e) => (e.public_id ? [e.public_id] : [])),
   );
-  cart[key] = Math.min((cart[key] ?? 0) + 1, CART_QTY_MAX);
+  // `qty` (absent = 1, as before) is added to the line and held to the stock and
+  // the per-line ceiling; junk input is 1.
+  cart[key] = Math.min(addedQty(cart[key] ?? 0, form.get('qty'), availableStock), CART_QTY_MAX);
 
   writeCart(cookies, cart, url.protocol === 'https:');
   return done();

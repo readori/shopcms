@@ -11,7 +11,7 @@ describe('rateLimitBucket', () => {
     expect(rateLimitBucket('POST', path)).toBe('auth');
   });
 
-  it.each(['/api/checkout', '/checkout', '/pay/order-token'])('limits checkout POST %s', (path) => {
+  it.each(['/api/checkout', '/checkout', '/api/reviews', '/pay/order-token'])('limits checkout POST %s', (path) => {
     expect(rateLimitBucket('POST', path)).toBe('checkout');
   });
 

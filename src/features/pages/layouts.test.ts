@@ -6,6 +6,7 @@ import {
   DEFAULT_PAGE_LAYOUT,
   normalizePageLayout,
   pageLayoutStyle,
+  layoutRenderOptions,
 } from './layouts';
 
 describe('normalizePageLayout', () => {
@@ -84,6 +85,17 @@ describe('pageLayoutStyle', () => {
       expect(style).toContain('--page-title-align:');
       // Inline styles are attribute values; a stray quote would break out.
       expect(style).not.toMatch(/["'<>]/);
+    }
+  });
+});
+
+describe('faq layout', () => {
+  it('is a selectable preset and the only one that renders an accordion', () => {
+    expect(PAGE_LAYOUT_KEYS).toContain('faq');
+    expect(normalizePageLayout('faq')).toBe('faq');
+    expect(layoutRenderOptions('faq')).toEqual({ faq: true });
+    for (const key of PAGE_LAYOUT_KEYS.filter((k) => k !== 'faq')) {
+      expect(layoutRenderOptions(key)).toEqual({ faq: false });
     }
   });
 });

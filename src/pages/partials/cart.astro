@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import { formatPrice } from '../../config';
 import { readCart, resolveCart, cartCount } from '../../features/cart/cart';
 import ProductImage from '../../features/products/ProductImage.astro';
+import CartQtyStepper from '../../features/storefront/controls/CartQtyStepper.astro';
 import { getSetting } from '../../features/settings/db';
 import { getLocale } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
@@ -58,25 +59,7 @@ const count = cartCount(cart);
                   {formatPrice(l.unitPriceCents)}
                 </span>
                 <div class="mt-auto flex items-center gap-4 pt-2">
-                  <form method="POST" action="/api/cart" class="flex items-center gap-2">
-                    <input type="hidden" name="_action" value="update" />
-                    <input type="hidden" name="key" value={l.key} />
-                    <input
-                      type="number"
-                      name="qty"
-                      min="0"
-                      max="99"
-                      value={l.qty}
-                      aria-label={t(locale, 'cart.quantity')}
-                      class="w-12 border-b border-line bg-transparent py-0.5 text-center text-sm tabular-nums focus:border-brand focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      class="text-xs uppercase tracking-widest text-faint hover:text-brand"
-                    >
-                      {t(locale, 'cart.update')}
-                    </button>
-                  </form>
+                  <CartQtyStepper lineKey={l.key} qty={l.qty} stock={l.availableStock} locale={locale} />
                   <form method="POST" action="/api/cart" class="flex items-center">
                     <input type="hidden" name="_action" value="remove" />
                     <input type="hidden" name="key" value={l.key} />

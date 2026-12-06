@@ -28,6 +28,8 @@ export interface PageLayoutPreset {
   measure: string;
   /** Title alignment for the page's <h1>. */
   titleAlign: 'left' | 'center';
+  /** Render each top-level `##` section as a `<details>` accordion (FAQ). */
+  accordion?: boolean;
 }
 
 export const PAGE_LAYOUTS = {
@@ -48,6 +50,13 @@ export const PAGE_LAYOUTS = {
     hint: 'Full width, left-aligned title. Best for size charts, tables, and image grids.',
     measure: '72rem',
     titleAlign: 'left',
+  },
+  faq: {
+    label: 'FAQ',
+    hint: 'Narrow column; every ## heading becomes a question that expands to its answer.',
+    measure: '48rem',
+    titleAlign: 'left',
+    accordion: true,
   },
 } as const satisfies Record<string, PageLayoutPreset>;
 
@@ -85,4 +94,14 @@ export function normalizePageLayout(value: unknown): PageLayout {
 export function pageLayoutStyle(layout: PageLayout): string {
   const preset = PAGE_LAYOUTS[layout];
   return `--page-measure:${preset.measure};--page-title-align:${preset.titleAlign}`;
+}
+
+/**
+ * Markdown render options a layout implies. The storefront page and the admin
+ * preview both derive theirs from here, so the accordion cannot be on in one and
+ * off in the other.
+ */
+export function layoutRenderOptions(layout: PageLayout): { faq: boolean } {
+  const preset: PageLayoutPreset = PAGE_LAYOUTS[layout];
+  return { faq: preset.accordion === true };
 }

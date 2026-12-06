@@ -1,5 +1,6 @@
 import type { ProductFields } from './db';
 import { toMinorUnits } from '../../money';
+import { COMPARE_AT_ERRORS, parseCompareAt } from './salePrice';
 import { toGrams, type WeightUnit } from '../shipping/weight';
 
 export interface ProductFormOptions {
@@ -43,6 +44,9 @@ export function parseProductForm(
   // Scale by the chosen currency's minor units (so 1000 JPY stores as 1000, not 100000).
   const price_cents = toMinorUnits(price, currency);
   const description = String(form.get('description') ?? '').trim() || null;
+  // Sale price: blank = none; otherwise it must beat the current price.
+  const compareAt = parseCompareAt(String(form.get('compare_at') ?? ''), price_cents, currency);
+  if ('error' in compareAt) return { error: COMPARE_AT_ERRORS[compareAt.error] };
   // Unchecked checkboxes submit nothing, so absence means inactive.
   const active = form.get('active') != null ? 1 : 0;
   const requires_shipping = form.get('requires_shipping') != null ? 1 : 0;
@@ -71,6 +75,7 @@ export function parseProductForm(
       name,
       description,
       price_cents,
+      compare_at_price: compareAt.value,
       currency,
       stock,
       active,

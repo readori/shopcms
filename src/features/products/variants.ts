@@ -3,6 +3,7 @@ import { listProductImages } from './db';
 import { toMinorUnits } from '../../money';
 import { toGrams, type WeightUnit } from '../shipping/weight';
 import { withPublicId } from '../ids/publicId.ts';
+import { COMPARE_AT_ERRORS, parseCompareAt } from './salePrice.ts';
 
 /** A purchasable variant (the SKU/inventory unit). A product has 0 or N. */
 export interface ProductVariant {
@@ -11,6 +12,8 @@ export interface ProductVariant {
   product_id: number;
   label: string;
   price_cents: number;
+  /** Struck-through "was" price in minor units (migration 0041); only a sale when > price_cents. */
+  compare_at_price?: number | null;
   stock: number;
   sku: string | null;
   position: number;
@@ -188,6 +191,7 @@ export async function createVariant(
     image_id?: number | null;
     position?: number;
     weight_grams?: number | null;
+    compare_at_price?: number | null;
   },
 ): Promise<void> {
   // Default position appends to the end of the list (so new rows don't jump up top).
@@ -195,10 +199,10 @@ export async function createVariant(
   await withPublicId('variant', (publicId) =>
     db
       .prepare(
-        `INSERT INTO product_variants (product_id, label, price_cents, stock, sku, image_id, position, weight_grams, public_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO product_variants (product_id, label, price_cents, stock, sku, image_id, position, weight_grams, public_id, compare_at_price)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(productId, v.label, v.price_cents, v.stock, v.sku, v.image_id ?? null, position, v.weight_grams ?? null, publicId)
+      .bind(productId, v.label, v.price_cents, v.stock, v.sku, v.image_id ?? null, position, v.weight_grams ?? null, publicId, v.compare_at_price ?? null)
       .run(),
   );
 }
@@ -213,13 +217,14 @@ export async function updateVariant(
     sku: string | null;
     image_id?: number | null;
     weight_grams?: number | null;
+    compare_at_price?: number | null;
   },
 ): Promise<void> {
   await db
     .prepare(
-      `UPDATE product_variants SET label = ?, price_cents = ?, stock = ?, sku = ?, image_id = ?, weight_grams = ? WHERE id = ?`,
+      `UPDATE product_variants SET label = ?, price_cents = ?, stock = ?, sku = ?, image_id = ?, weight_grams = ?, compare_at_price = ? WHERE id = ?`,
     )
-    .bind(v.label, v.price_cents, v.stock, v.sku, v.image_id ?? null, v.weight_grams ?? null, id)
+    .bind(v.label, v.price_cents, v.stock, v.sku, v.image_id ?? null, v.weight_grams ?? null, v.compare_at_price ?? null, id)
     .run();
 }
 
@@ -323,6 +328,25 @@ export function validateVariantWeights(
   return null;
 }
 
+/**
+ * Reject a variant "compare at" price that is not above that variant's own price
+ * (blank = no sale), with nothing written. Runs before the first write, like
+ * validateVariantWeights. Rows are matched positionally with v_price.
+ */
+export function validateVariantCompareAt(form: FormData, currency: string): string | null {
+  const compares = form.getAll('v_compare').map((v) => String(v));
+  const prices = form.getAll('v_price').map((v) => String(v));
+  const labels = form.getAll('v_label').map((v) => String(v).trim());
+  for (let i = 0; i < compares.length; i++) {
+    if (!labels[i]) continue; // a blank, unlabeled row is ignored on save
+    const major = Number(String(prices[i] ?? '').trim());
+    const price = Number.isFinite(major) && major > 0 ? toMinorUnits(major, currency) : 0;
+    const parsed = parseCompareAt(compares[i], price, currency);
+    if ('error' in parsed) return `Variant ${i + 1}: ${COMPARE_AT_ERRORS[parsed.error]}`;
+  }
+  return null;
+}
+
 export async function applyVariantForm(
   db: D1Database,
   productId: number,
@@ -376,14 +400,20 @@ export async function applyVariantForm(
   const vSkus = str('v_sku');
   const vImages = str('v_image');
   const vWeights = str('v_weight');
+  const vCompares = str('v_compare');
   for (let i = 0; i < vLabels.length; i++) {
     const id = Number(vIds[i]);
     const label = (vLabels[i] ?? '').trim();
     if (Number.isInteger(id) && vRemove.has(id)) continue; // already deleted
     const parsedWeight = weight(vWeights[i] ?? '');
+    const priceCents = price(vPrices[i] ?? '');
+    // Already validated by validateVariantCompareAt; an invalid value (a direct
+    // caller that skipped it) simply stores no sale rather than a fake one.
+    const compare = parseCompareAt(vCompares[i] ?? '', priceCents, currency);
     const fields = {
       label,
-      price_cents: price(vPrices[i] ?? ''),
+      compare_at_price: 'value' in compare ? compare.value : null,
+      price_cents: priceCents,
       stock: count(vStocks[i] ?? ''),
       sku: (vSkus[i] ?? '').trim() || null,
       image_id: pickImage(vImages[i] ?? ''),

@@ -20,6 +20,7 @@ import {
 import {
   applyVariantForm,
   validateVariantWeights,
+  validateVariantCompareAt,
   listVariants,
   listExtras,
 } from '../../../../features/products/variants';
@@ -141,6 +142,8 @@ export const POST: APIRoute = async ({ request, params, redirect, locals }) => {
   // a half-saved edit behind the failure page.
   const badWeight = validateVariantWeights(form, weightUnit);
   if (badWeight) return fail(badWeight);
+  const badCompareAt = validateVariantCompareAt(form, parsed.data.currency);
+  if (badCompareAt) return fail(badCompareAt);
 
   // Public-ID → row-id translation for the variants editor, before any write.
   const badReference = await resolveVariantFormIds(form, env.DB, id);

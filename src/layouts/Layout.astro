@@ -339,7 +339,9 @@ const shell = buildShellModel({
           await fetch('/api/cart', {
             method: 'POST',
             headers: { 'X-Partial': '1' },
-            body: new URLSearchParams(new FormData(form)),
+            // The submitter carries the stepper's target quantity (name="step"):
+            // FormData(form) alone would drop it.
+            body: new URLSearchParams(new FormData(form, e.submitter instanceof HTMLElement ? e.submitter : undefined)),
           });
           await refresh();
           open();

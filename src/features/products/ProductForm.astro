@@ -42,6 +42,10 @@ const selected = new Set(selectedCategoryIds);
 // New products default to the store currency; edits keep their own.
 const defaultCurrency = product?.currency ?? getConfig().currency;
 const priceDecimals = currencyDecimals(defaultCurrency);
+const compareAt =
+  product?.compare_at_price != null
+    ? toMajorUnits(product.compare_at_price, product.currency).toFixed(currencyDecimals(product.currency))
+    : '';
 const price = product
   ? toMajorUnits(product.price_cents, product.currency).toFixed(currencyDecimals(product.currency))
   : '';
@@ -112,6 +116,11 @@ const inputClass =
     <div>
       <label class="block text-sm font-medium" for="price">Price (USD)</label>
       <input id="price" name="price" type="number" step={priceStep} min="0" required value={price} class={inputClass} />
+    </div>
+    <div>
+      <label class="block text-sm font-medium" for="compare_at">Compare-at price (optional)</label>
+      <input id="compare_at" name="compare_at" type="number" step={priceStep} min="0" value={compareAt} aria-describedby="compare-at-hint" class={inputClass} />
+      <p id="compare-at-hint" class="mt-1 text-xs text-gray-500">The struck-through “was” price. Must be higher than the price; leave blank for no sale. Customers are always charged the price above.</p>
     </div>
     <div>
       <label class="block text-sm font-medium" for="stock">Stock</label>

@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { getConfig } from '../../../../config';
 import { renderMarkdown } from '../../../../features/pages/markdown';
 import {
+  layoutRenderOptions,
   normalizePageLayout,
   pageLayoutStyle,
 } from '../../../../features/pages/layouts';
@@ -25,17 +26,19 @@ const MAX_BODY = 100_000; // same bound the page form enforces
 export const POST: APIRoute = async ({ request }) => {
   const form = await request.formData();
   const markdown = String(form.get('body_markdown') ?? '').slice(0, MAX_BODY);
+  const layout = normalizePageLayout(form.get('layout'));
   // sourceMap is admin-only: it stamps data-source-line so a click in the
-  // preview can jump to the matching line in the editor.
+  // preview can jump to the matching line in the editor. The layout's render
+  // options (the FAQ accordion) are the storefront's own, from one place.
   const html = renderMarkdown(markdown, {
     baseUrl: getConfig().images.baseUrl,
     sourceMap: true,
+    ...layoutRenderOptions(layout),
   });
   // Wrap in the same article element the storefront uses, so the preview shows
   // the chosen layout rather than always rendering at the default measure.
   // The page title is deliberately NOT included: it is a form field right above
   // the editor, so repeating it in the preview is noise rather than parity.
-  const layout = normalizePageLayout(form.get('layout'));
   const wrapped =
     `<div class="markdown-content" data-page-layout="${layout}" ` +
     `style="${pageLayoutStyle(layout)}">${html}</div>`;

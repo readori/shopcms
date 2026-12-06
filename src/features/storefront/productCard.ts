@@ -3,6 +3,8 @@ import { productImageSources, type ImageDelivery } from '../products/image';
 import { requirePublicId } from '../catalog/serialize';
 import { stockState } from '../products/stock';
 import { formatMoney } from '../../money';
+import { saleDisplay } from '../products/salePrice';
+import { buildRating } from '../reviews/rating';
 import type { ProductCardModel, StorefrontImage } from './models';
 
 /**
@@ -74,6 +76,16 @@ export function buildProductCard(
   product: Product,
   options: ProductCardOptions,
 ): ProductCardModel {
+  // Sale: with variants the card shows a price range, so a struck-through single
+  // price would be wrong — any on-sale variant just raises the badge. Without
+  // variants it is the product's own compare-at, only if it beats the price.
+  const hasVariants = (product.variant_count ?? 0) > 0;
+  const sale = hasVariants
+    ? null
+    : saleDisplay(product.price_cents, product.compare_at_price, options.currency);
+  const onSale = hasVariants ? (product.variant_sale_count ?? 0) > 0 : sale !== null;
+  const rating = buildRating(product.rating_avg, product.rating_count);
+
   return {
     id: requirePublicId(product.public_id, product.id, 'product'),
     name: product.name,
@@ -85,5 +97,8 @@ export function buildProductCard(
     // Availability only — never the count. `stockState` is the authoritative
     // classification; re-deriving `stock > 0` here would fork that rule.
     inStock: stockState(product.stock) !== 'out',
+    ...(sale ? { compareAtPrice: sale.compareAtPrice, savings: sale.savings } : {}),
+    ...(onSale ? { onSale: true } : {}),
+    ...(rating ? { rating } : {}),
   };
 }

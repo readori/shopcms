@@ -50,6 +50,13 @@ vi.mock('../../src/features/search', () => ({
   getRelatedStored: vi.fn(async () => []),
   storeRelatedIds: vi.fn(async () => undefined),
 }));
+// Reviews/ratings come from D1 too (ADR-002); this suite is about public IDs, so
+// the review reads are stubbed to "no reviews".
+vi.mock('../../src/features/reviews/db', () => ({
+  getRating: vi.fn(async () => undefined),
+  listApprovedReviews: vi.fn(async () => []),
+  withCardExtras: vi.fn(async (_db: unknown, products: unknown[]) => products),
+}));
 vi.mock('../../src/features/payments', () => ({
   enabledMethods: vi.fn(() => []),
 }));

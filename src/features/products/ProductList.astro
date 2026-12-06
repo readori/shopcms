@@ -1,6 +1,7 @@
 ---
 import { env } from 'cloudflare:workers';
 import Catalog from '#theme/Catalog.astro';
+import CatalogFilters from '../storefront/controls/CatalogFilters.astro';
 import { loadCatalogPage } from '../storefront/catalog';
 import { getConfig } from '../../config';
 import { getLocale } from '../i18n/locales';
@@ -20,10 +21,16 @@ interface Props {
   /** Shown above the title; the section label. */
   eyebrow?: string;
   heading?: string;
+  /** Offer the filter sidebar (/products). The catalog at `/` stays unfiltered. */
+  filters?: boolean;
 }
 
 const locale = getLocale(Astro.locals);
-const { eyebrow = t(locale, 'catalog.eyebrow'), heading = t(locale, 'catalog.heading') } = Astro.props;
+const {
+  eyebrow = t(locale, 'catalog.eyebrow'),
+  heading = t(locale, 'catalog.heading'),
+  filters = false,
+} = Astro.props;
 
 const model = await loadCatalogPage(env.DB, {
   base: Astro.url.pathname,
@@ -35,7 +42,21 @@ const model = await loadCatalogPage(env.DB, {
   eyebrow,
   heading,
   locale,
+  enableFilters: filters,
 });
 ---
 
-<Catalog model={model} />
+{
+  model.filters ? (
+    // Filters beside the results. The wrapper and its data hooks are what a theme
+    // lays out (sidebar on desktop, disclosure/bottom sheet on mobile).
+    <div class="catalog-layout lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-10" data-catalog-layout>
+      <CatalogFilters model={model.filters} locale={locale} />
+      <div class="catalog-results min-w-0" data-catalog-results>
+        <Catalog model={model} />
+      </div>
+    </div>
+  ) : (
+    <Catalog model={model} />
+  )
+}

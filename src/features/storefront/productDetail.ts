@@ -13,6 +13,10 @@ import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
 import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
+import { saleDisplay } from '../products/salePrice';
+import { CART_QTY_LIMIT } from './qty';
+import { getRating, listApprovedReviews, withCardExtras } from '../reviews/db';
+import { buildReviewModels } from '../reviews/model';
 import type {
   ProductDetailModel,
   ProductPurchaseModel,
@@ -97,13 +101,17 @@ export async function loadProductDetail(
 
   // Independent once the product is known. Run together so an uncached render
   // pays one concurrent wait instead of a serial chain.
-  const [categories, storedRelated, variants, extras, gallery] = await Promise.all([
-    categoriesForProduct(db, product.id, locale),
-    getRelatedStored(product, RELATED_TARGET, locale),
-    listVariants(db, product.id),
-    listExtras(db, product.id),
-    listProductImages(db, product.id),
-  ]);
+  const [categories, storedRelated, variants, extras, gallery, rating, reviewRows] =
+    await Promise.all([
+      categoriesForProduct(db, product.id, locale),
+      getRelatedStored(product, RELATED_TARGET, locale),
+      listVariants(db, product.id),
+      listExtras(db, product.id),
+      listProductImages(db, product.id),
+      // Approved-only: the aggregate and the latest reviews (ADR-002 §2).
+      getRating(db, product.id),
+      listApprovedReviews(db, product.id),
+    ]);
 
   const semantic = storedRelated ?? [];
   let related = semantic;
@@ -112,6 +120,10 @@ export async function loadProductDetail(
     const byCategory = await relatedProducts(db, product.id, RELATED_TARGET + semantic.length, locale);
     related = [...related, ...byCategory.filter((p) => !seen.has(p.id))].slice(0, RELATED_TARGET);
   }
+
+  // Related cards need the rating/sale columns the catalog gets from its JOIN:
+  // one extra query for the (at most four) cards, not one per card.
+  const relatedCards = await withCardExtras(db, related);
 
   const hasVariants = variants.length > 0;
   const state = stockState(product.stock);
@@ -122,6 +134,14 @@ export async function loadProductDetail(
   const variantPrices = variants.map((v) => v.price_cents);
   const displayPriceCents = hasVariants ? Math.min(...variantPrices) : product.price_cents;
   const priceVaries = hasVariants && Math.min(...variantPrices) !== Math.max(...variantPrices);
+  // Sale display: a product without variants has one price to strike through;
+  // with variants each variant carries its own (below) and the header stays a range.
+  const productSale = hasVariants
+    ? null
+    : saleDisplay(product.price_cents, product.compare_at_price, options.currency);
+  const onSale = hasVariants
+    ? variants.some((v) => saleDisplay(v.price_cents, v.compare_at_price, options.currency) !== null)
+    : productSale !== null;
 
   // A variant's linked image reaches the markup as the gallery anchor — a pimg_
   // public ID, never the row FK and never the storage key. The old image_key
@@ -210,6 +230,12 @@ export async function loadProductDetail(
       priceCents: product.price_cents,
       currency: options.currency,
       priceVaries,
+      ...(productSale
+        ? { compareAtPrice: productSale.compareAtPrice, savings: productSale.savings }
+        : {}),
+      ...(onSale ? { onSale: true } : {}),
+      ...(rating ? { rating } : {}),
+      reviews: buildReviewModels(reviewRows, locale),
       soldOut,
       // Deliberately never shown for a product with variants: the product-level
       // count means nothing when the variant is the inventory unit.
@@ -221,7 +247,7 @@ export async function loadProductDetail(
       })),
       images,
       heroImage: heroImage(product, options),
-      related: related.map((candidate) =>
+      related: relatedCards.map((candidate) =>
         buildProductCard(candidate, {
           baseUrl: options.imageBaseUrl,
           delivery: options.delivery,
@@ -243,21 +269,32 @@ export async function loadProductDetail(
       // switched off — but not the absence of any rail that can take money.
       showBuyNow: buyNowEnabled && canCheckout,
       variantLabel: product.variant_label,
-      variants: variants.map((variant, index) => ({
-        id: requirePublicId(variant.public_id, variant.id, 'variant'),
-        label: variant.label,
-        formattedPrice: formatMoney(variant.price_cents, options.currency),
-        priceCents: variant.price_cents,
-        soldOut: variant.stock <= 0,
-        defaultSelected: index === firstInStockIndex,
-        imageAnchor: galleryAnchor(variant.image_id),
-      })),
+      variants: variants.map((variant, index) => {
+        const sale = saleDisplay(variant.price_cents, variant.compare_at_price, options.currency);
+        return {
+          id: requirePublicId(variant.public_id, variant.id, 'variant'),
+          label: variant.label,
+          formattedPrice: formatMoney(variant.price_cents, options.currency),
+          priceCents: variant.price_cents,
+          soldOut: variant.stock <= 0,
+          defaultSelected: index === firstInStockIndex,
+          imageAnchor: galleryAnchor(variant.image_id),
+          ...(sale && variant.compare_at_price != null
+            ? {
+                formattedCompareAtPrice: sale.compareAtPrice,
+                compareAtPriceCents: variant.compare_at_price,
+                savings: sale.savings,
+              }
+            : {}),
+        };
+      }),
       extras: extras.map((extra) => ({
         id: requirePublicId(extra.public_id, extra.id, 'extra'),
         label: extra.label,
         formattedPriceDelta: formatMoney(extra.price_delta_cents, options.currency),
         priceDeltaCents: extra.price_delta_cents,
       })),
+      maxQty: CART_QTY_LIMIT,
     },
   };
 }
