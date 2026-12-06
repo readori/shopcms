@@ -71,6 +71,16 @@ export async function listPublishedPageLinks(db: D1Database): Promise<PageLink[]
   return results ?? [];
 }
 
+/** Published pages with their last edit, for the sitemap's `lastmod`. */
+export async function listPublishedPageDates(
+  db: D1Database,
+): Promise<{ slug: string; updated_at: string | null }[]> {
+  const { results } = await db
+    .prepare('SELECT slug, updated_at FROM pages WHERE published = 1 ORDER BY title COLLATE NOCASE, id')
+    .all<{ slug: string; updated_at: string | null }>();
+  return results ?? [];
+}
+
 /** Every published page, for the sitemap and llms.txt (no footer cap). */
 export async function listPublishedPages(db: D1Database): Promise<PageLink[]> {
   const { results } = await db

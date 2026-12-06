@@ -9,14 +9,21 @@ import { markdownExcerpt, renderMarkdown } from '../pages/markdown.ts';
 import { productImageSources, productImageUrl, type ImageDelivery } from '../products/image';
 import { stockState } from '../products/stock';
 import { catalogPath } from '../settings/home';
-import { formatMoney, toMajorUnits, currencyDecimals } from '../../money';
+import { formatMoney } from '../../money';
+import { t } from '../i18n/t';
+import {
+  buildBreadcrumbList,
+  buildProductJsonLd,
+  type JsonLd,
+  type RatingInput,
+} from '../seo/jsonld';
 import { DEFAULT_LOCALE, type Locale } from '../i18n/locales';
 import { requirePublicId } from '../catalog/serialize';
 import { buildProductCard } from './productCard';
 import { saleDisplay } from '../products/salePrice';
 import { CART_QTY_LIMIT } from './qty';
 import { getRating, listApprovedReviews, withCardExtras } from '../reviews/db';
-import { buildReviewModels } from '../reviews/model';
+import { buildReviewModels, parseSqliteUtc } from '../reviews/model';
 import type {
   ProductDetailModel,
   ProductPurchaseModel,
@@ -69,6 +76,10 @@ export interface ProductDetailOptions {
   pathname: string;
   /** Render language; defaults to English. */
   locale?: Locale;
+  /** Store name for the Brand in JSON-LD. */
+  storeName?: string;
+  /** Real review aggregate, when the store has one. Never invented. */
+  rating?: RatingInput;
 }
 
 function heroImage(
@@ -183,28 +194,64 @@ export async function loadProductDetail(
   const buyNowEnabled = options.settings?.buyNowEnabled ?? true;
 
   const imagePath = productImageUrl(product.image_key, options.imageBaseUrl);
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.name,
-    // Structured data wants prose, not Markdown syntax characters.
-    ...(product.description ? { description: markdownExcerpt(product.description, 5000) } : {}),
-    image: new URL(imagePath, options.origin).href,
-    offers: {
-      '@type': 'Offer',
-      // The SAME currency the page displays. These previously disagreed: the
-      // header formatted in the store currency while JSON-LD and the live-price
-      // script announced the product row's, so a legacy row advertised one
-      // currency and rendered another, and picking a variant switched between
-      // them mid-page.
-      price: toMajorUnits(displayPriceCents, options.currency).toFixed(
-        currencyDecimals(options.currency),
-      ),
-      priceCurrency: options.currency.toUpperCase(),
-      availability: soldOut ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
-      url: new URL(options.pathname, options.origin).href,
-    },
-  };
+  // Primary image first, then the rest of the gallery, deduplicated; every one
+  // absolute so crawlers never resolve against the wrong host.
+  const absoluteImage = (path: string) => new URL(path, options.origin).href;
+  const imageUrls = [
+    ...new Set([
+      // The placeholder only stands in when the product has no image at all.
+      ...(product.image_key || gallery.length === 0 ? [absoluteImage(imagePath)] : []),
+      ...gallery.map((image) => absoluteImage(productImageUrl(image.image_key, options.imageBaseUrl))),
+    ]),
+  ];
+  const productPath = `/products/${product.slug}`;
+  const storeName = options.storeName ?? '';
+  const jsonLd: JsonLd[] = [
+    buildProductJsonLd({
+      locale,
+      origin: options.origin,
+      storeName,
+      path: productPath,
+      name: product.name,
+      // Structured data wants prose, not Markdown syntax characters.
+      description: product.description ? markdownExcerpt(product.description, 5000) : null,
+      // Products have no SKU column of their own; the stable public ID is the identifier.
+      sku: requirePublicId(product.public_id, product.id, 'product'),
+      images: imageUrls,
+      // The SAME currency the page displays (see the header formatter).
+      currency: options.currency,
+      priceCents: product.price_cents,
+      variantPricesCents: variantPrices,
+      inStock: !soldOut,
+      // Real, approved verified-purchase reviews only (ADR-002 §2); a product
+      // with none gets no aggregateRating at all.
+      rating:
+        options.rating ??
+        (rating
+          ? {
+              value: rating.value,
+              count: rating.count,
+              reviews: reviewRows.map((row) => ({
+                author: row.author_name,
+                rating: row.rating,
+                date: parseSqliteUtc(row.created_at)?.toISOString().slice(0, 10) ?? '',
+                body: row.body,
+              })),
+            }
+          : undefined),
+    }),
+    buildBreadcrumbList(
+      [
+        { name: t(locale, 'nav.home'), path: '/' },
+        ...(categories[0]
+          ? [{ name: categories[0].name, path: `/categories/${categories[0].slug}` }]
+          : []),
+        { name: product.name, path: productPath },
+      ],
+      options.origin,
+      locale,
+    ),
+  ];
 
   return {
     status: 'ok',
@@ -216,8 +263,7 @@ export async function loadProductDetail(
       // Meta/og description: plain text, truncated on a word boundary.
       description: product.description ? markdownExcerpt(product.description, 160) : null,
       imagePath,
-      // Escape "<" so a product name can't break out of the <script> tag.
-      jsonLd: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+      jsonLd,
     },
     model: {
       id: requirePublicId(product.public_id, product.id, 'product'),

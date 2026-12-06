@@ -3,14 +3,17 @@ import { PUBLIC_CACHE_CONTROL } from '../features/cache/public';
 import { env } from 'cloudflare:workers';
 import { listProducts, countProducts } from '../features/products/db';
 import { listCategories } from '../features/categories/db';
-import { listPublishedPages } from '../features/pages/db';
+import { listPublishedPageDates } from '../features/pages/db';
 import { catalogPath } from '../features/settings/home';
 import { publicOrigin } from '../features/http/origin';
+import { renderSitemap, toLastmod, type SitemapEntry } from '../features/seo/sitemap';
 
 export const prerender = false;
 
 /**
- * Every URL the sitemap should list, in order.
+ * Every page the sitemap should list, in order, as unprefixed paths. Only
+ * indexable, allowlisted pages: search, cart, checkout, account, order and pay
+ * are never listed.
  *
  * The catalog is included at whichever address it actually lives at. When the
  * home page has been pointed at a page or product, `/` renders that target and
@@ -18,42 +21,44 @@ export const prerender = false;
  * sitemap (the target is already listed on its own URL), while the real catalog
  * at `/products` would be missing entirely.
  *
+ * `lastmod` is only set where the row has an `updated_at` (pages, migration
+ * 0026); products and categories have none, so theirs is omitted, not invented.
+ *
  * Pure and exported so the rule is testable without standing up a request.
  */
-export function sitemapLocs(
-  origin: string,
+export function sitemapEntries(
   homePage: string | null | undefined,
   data: {
     categories: { slug: string }[];
     products: { slug: string }[];
-    pages: { slug: string }[];
+    pages: { slug: string; updated_at?: string | null }[];
   },
-): string[] {
+): SitemapEntry[] {
   return [
-    `${origin}${catalogPath(homePage)}`,
-    ...data.categories.map((c) => `${origin}/categories/${c.slug}`),
-    ...data.products.map((p) => `${origin}/products/${p.slug}`),
+    { path: catalogPath(homePage) },
+    ...data.categories.map((c) => ({ path: `/categories/${c.slug}` })),
+    ...data.products.map((p) => ({ path: `/products/${p.slug}` })),
     // Published pages only — drafts must not be discoverable.
-    ...data.pages.map((p) => `${origin}/pages/${p.slug}`),
+    ...data.pages.map((p) => {
+      const lastmod = toLastmod(p.updated_at);
+      return { path: `/pages/${p.slug}`, ...(lastmod ? { lastmod } : {}) };
+    }),
   ];
 }
 
-// Dynamic sitemap: storefront + every active product, category, and published page. Slugs are
-// URL-safe (a-z0-9-), so no XML escaping is needed.
+// Dynamic sitemap: storefront + every active product, category, and published
+// page, each in every language with hreflang alternates.
 export const GET: APIRoute = async ({ url, locals }) => {
   const origin = publicOrigin(url.origin, env.CANONICAL_ORIGIN);
   const total = await countProducts(env.DB);
   const products = total > 0 ? await listProducts(env.DB, total, 0) : [];
   const categories = await listCategories(env.DB);
-  const pages = await listPublishedPages(env.DB);
+  const pages = await listPublishedPageDates(env.DB);
 
-  const locs = sitemapLocs(origin, locals.settings?.homePage, { categories, products, pages });
-
-  const body = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${locs.map((l) => `  <url><loc>${l}</loc></url>`).join('\n')}
-</urlset>
-`;
+  const body = renderSitemap(
+    origin,
+    sitemapEntries(locals.settings?.homePage, { categories, products, pages }),
+  );
 
   return new Response(body, {
     headers: {

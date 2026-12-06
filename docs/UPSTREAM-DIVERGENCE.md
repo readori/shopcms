@@ -71,3 +71,7 @@
 | `src/features/pages/layouts.ts`、`markdown.ts`、`src/pages/pages/[slug].astro`、`src/pages/api/admin/pages/preview.ts` | 新增 `faq` 版式；`renderMarkdown({ faq })` 在解析后对 token 流把 `##` 段落变为 `<details><summary>`；店面与后台预览共用 `layoutRenderOptions()`；`html:false` 不变 | ADR-002 §5 |
 | `src/features/i18n/messages/en.ts`、`zh.ts` | 文件末尾新增一段 ADR-002 文案键（促销、评分、评价、筛选、数量） | 双语 |
 | `test/storefront/productDetailLoader.test.ts`、`test/storefront/productDetail.test.ts` | 加载器测试 mock 评价读取；表单测试的「不得出现数字 value」断言排除新的 `qty` 输入 | 加载器多了评价读取；数量框默认 value=1 是 ADR 的新行为，其余数字值仍禁止 |
+| `src/features/seo/jsonld.ts`、`src/features/seo/sitemap.ts`、`src/components/JsonLd.astro`（新增，本店文件） | 纯函数：Product/BreadcrumbList/ItemList/Organization/WebSite 的 JSON-LD 构建、`<` 转义序列化；sitemap 渲染（lastmod、xhtml 备选） | ADR-002 §6；带单测 |
+| `src/features/storefront/productDetail.ts`、`src/features/storefront/models.ts` | JSON-LD 改由 `buildProductJsonLd` 生成（本地化 url/inLanguage、brand、sku、全部图片、AggregateOffer、可选 rating），`ProductSeoModel.jsonLd` 由字符串改为对象数组（含 BreadcrumbList）；选项加 `storeName`、`rating?` | ADR-002 §6；评分输入仅留口，不接线 |
+| `src/pages/products/[slug].astro`、`categories/[slug].astro`、`pages/[slug].astro`、`index.astro` | 经 Layout `head` 插槽输出 JSON-LD：面包屑、品类 ItemList、首页 Organization + WebSite(SearchAction) | 同上 |
+| `src/pages/sitemap.xml.ts`、`src/pages/sitemap.xml.test.ts`、`src/features/pages/db.ts` | `sitemapLocs` 改为 `sitemapEntries`（无前缀路径 + 可选 lastmod）；每个 URL 输出 en/zh-Hans 两条并带 xhtml 备选与 x-default；`listPublishedPageDates` 供页面 `updated_at`（商品/品类无该列，省略 lastmod） | 同上 |

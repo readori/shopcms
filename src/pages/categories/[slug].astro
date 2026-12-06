@@ -29,6 +29,9 @@ import { catalogPath } from '../../features/settings/home';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
 import { getLocale, localePrefix } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
+import JsonLd from '../../components/JsonLd.astro';
+import { buildBreadcrumbList, buildItemList } from '../../features/seo/jsonld';
+import { publicOrigin } from '../../features/http/origin';
 
 const locale = getLocale(Astro.locals);
 
@@ -101,9 +104,28 @@ const filtersModel = buildFiltersModel({
 });
 // The catalog is at / until the home page is pointed elsewhere.
 const shopHref = catalogPath(Astro.locals.settings?.homePage);
+const origin = publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN);
+const jsonLd = [
+  buildBreadcrumbList(
+    [
+      { name: t(locale, 'nav.home'), path: '/' },
+      ...trail.map((c) => ({ name: c.name, path: `/categories/${c.slug}` })),
+    ],
+    origin,
+    locale,
+  ),
+  // Products on THIS page only; positions continue across pages.
+  buildItemList(
+    products.map((p) => ({ name: p.name, path: `/products/${p.slug}` })),
+    origin,
+    locale,
+    offset + 1,
+  ),
+];
 ---
 
 <Layout title={category.name} noindex={filtered}>
+  <JsonLd slot="head" data={jsonLd} />
   <nav class="mb-4 flex flex-wrap gap-x-2 text-xs uppercase tracking-widest text-faint">
     <a href={shopHref} class="hover:text-brand">{t(locale, 'catalog.eyebrow')}</a>
     {

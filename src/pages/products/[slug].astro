@@ -8,6 +8,7 @@ import { publicOrigin } from '../../features/http/origin';
 import { addCacheTags, productCacheTags } from '../../features/cache/tags';
 import { getLocale, localePrefix } from '../../features/i18n/locales';
 import ProductReviews from '../../features/storefront/controls/ProductReviews.astro';
+import JsonLd from '../../components/JsonLd.astro';
 
 const locale = getLocale(Astro.locals);
 
@@ -21,6 +22,7 @@ const loaded = await loadProductDetail(env.DB, {
   origin: publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN),
   pathname: Astro.url.pathname,
   locale,
+  storeName: Astro.locals.settings?.storeName ?? getConfig().storeName,
 });
 
 // Status, metadata, JSON-LD, and cache tagging stay with the route: none of
@@ -43,12 +45,13 @@ if (loaded.backfillRelated) {
 <Layout title={seo.title} description={seo.description ?? undefined} image={seo.imagePath}>
   <ProductDetail model={{ ...model, locale }} purchase={purchase} />
 
+  <JsonLd slot="head" data={seo.jsonLd} />
+
   {/* Approved verified-purchase reviews (ADR-002 §2). Rendered by the route, below
       the theme's detail template, so every theme shows them; a theme styles it
       through [data-product-reviews] and the .product-reviews__* hooks. */}
   <ProductReviews rating={model.rating} reviews={model.reviews ?? []} locale={locale} />
 
-  <script is:inline type="application/ld+json" set:html={seo.jsonLd} />
 
   {/* Live price + hero image: reflect the chosen variant + checked add-ons. No-JS
       still works — the server computes the real price in cart/checkout, and the

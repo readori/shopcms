@@ -6,6 +6,10 @@ import { getConfig } from '../../config';
 import { getPublishedPageBySlug } from '../../features/pages/db';
 import { pageImageDimensions } from '../../features/media/db';
 import { getLocale } from '../../features/i18n/locales';
+import { t } from '../../features/i18n/t';
+import JsonLd from '../../components/JsonLd.astro';
+import { buildBreadcrumbList } from '../../features/seo/jsonld';
+import { publicOrigin } from '../../features/http/origin';
 import { renderMarkdown, markdownExcerpt } from '../../features/pages/markdown';
 import { layoutRenderOptions, normalizePageLayout, pageLayoutStyle } from '../../features/pages/layouts';
 
@@ -36,9 +40,20 @@ const html = renderMarkdown(page.body_markdown, {
   ...layoutRenderOptions(layout),
 });
 const description = markdownExcerpt(page.body_markdown);
+const jsonLd = [
+  buildBreadcrumbList(
+    [
+      { name: t(locale, 'nav.home'), path: '/' },
+      { name: page.title, path: `/pages/${page.slug}` },
+    ],
+    publicOrigin(Astro.url.origin, env.CANONICAL_ORIGIN),
+    locale,
+  ),
+];
 ---
 
 <Layout title={page.title} description={description}>
+  <JsonLd slot="head" data={jsonLd} />
   <ContentPage
     model={{ title: page.title, html, layout, layoutStyle: pageLayoutStyle(layout) }}
   />

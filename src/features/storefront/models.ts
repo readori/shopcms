@@ -1,4 +1,5 @@
 import type { Locale } from '../i18n/locales';
+import type { JsonLd } from '../seo/jsonld';
 
 /**
  * Presentation models for store-owned templates.
@@ -294,8 +295,8 @@ export interface ProductSeoModel {
   description: string | null;
   /** Root-relative image path for the social card. */
   imagePath: string;
-  /** Serialized JSON-LD, already escaped for embedding in a script tag. */
-  jsonLd: string;
+  /** JSON-LD objects (Product, BreadcrumbList); serialized and escaped by the JsonLd component. */
+  jsonLd: JsonLd[];
 }
 
 export interface ProductDetailModel {

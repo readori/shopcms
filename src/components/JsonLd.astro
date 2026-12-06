@@ -1,0 +1,15 @@
+---
+import { serializeJsonLd, type JsonLd } from '../features/seo/jsonld';
+
+/**
+ * One `<script type="application/ld+json">` per object. Mount through the
+ * Layout `head` slot: `<JsonLd slot="head" data={[...]} />`. Pages only —
+ * themes never emit structured data.
+ */
+interface Props {
+  data: (JsonLd | null | undefined)[];
+}
+const blocks = Astro.props.data.filter((d): d is JsonLd => !!d).map(serializeJsonLd);
+---
+
+{blocks.map((json) => <script is:inline type="application/ld+json" set:html={json} />)}
