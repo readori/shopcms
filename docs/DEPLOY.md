@@ -38,7 +38,9 @@ D1 数据库、R2 存储桶和 Worker 密钥都由工作流自动创建，不需
 
 1. 用 `QIWU_ADMIN_PASSWORD` 登录 `/admin`；没设这个 Secret 的话，**立刻**打开 `/admin/setup` 创建密码。
 2. **Settings**：设置店名、时区、公告栏、支付，以及邮件、人机验证等可选功能。
-   - 支付可用 Stripe 或闪电网络。密钥会加密保存在 D1，不要放进仓库。
+   - 收款方式：银行卡、Apple Pay、Google Pay（Stripe）、PayPal、支付宝、微信支付、闪电网络。每种方式的开通步骤见 `docs/PAYMENTS.md`。
+   - 密钥会加密保存在 D1，不要放进仓库。
+   - 还没有配置任何真实收款方式时，结账页只有「演示结账」，生成的是不扣款的测试单。配置好任意一种真实方式后，演示结账会自动对顾客隐藏。
 3. **Products / Categories / Pages**：录入商品、分类和页面。每项都有 *Chinese* 字段，填了中文站就显示中文，不填则回退到英文。
 4. 绑定自己的域名：Workers & Pages → 你的 Worker → Settings → Domains & Routes。
 

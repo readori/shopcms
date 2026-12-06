@@ -68,3 +68,23 @@ export function collectsShippingInApp(method: PaymentMethod, modes: RailModes): 
 
 /** Rails that wait for an asynchronous provider callback registered in the provider dashboard. */
 export const CALLBACK_RAILS: PaymentMethod[] = ['paypal', 'alipay', 'wechatpay'];
+
+/**
+ * Where the demo rail goes in the list a buyer can pay with (pure, tested).
+ *
+ * Demo records free test orders. Once a real rail can take money, a live store
+ * must not keep offering it by accident: it stays only when the owner made it
+ * the default (Settings → Payments), or while no real rail is configured yet so
+ * a fresh store still has a working checkout. Disabling it always wins.
+ *
+ * `real` is the already-ordered list of configured, enabled real rails.
+ */
+export function withDemoPolicy(
+  defaultMethod: PaymentMethod,
+  real: PaymentMethod[],
+  disabled: ReadonlySet<string>,
+): PaymentMethod[] {
+  if (disabled.has('demo')) return real;
+  if (defaultMethod === 'demo') return ['demo', ...real];
+  return real.length > 0 ? real : ['demo'];
+}

@@ -12,7 +12,7 @@ import { createAlipayProvider } from './alipay';
 import { createWechatPayProvider } from './wechatpay';
 import { loadPayPal, loadAlipay, loadWechatPay } from './clients';
 import { methodAvailability, type MethodAvailability } from './availability';
-import { ALL_METHODS, type PaymentMethod } from './methods';
+import { ALL_METHODS, withDemoPolicy, type PaymentMethod } from './methods';
 import { getConfig } from '../../config';
 import { getSecret, vaultReady } from '../secrets/store';
 
@@ -98,8 +98,7 @@ export function enabledMethods(
     .filter((m): m is Exclude<PaymentMethod, 'demo'> => m !== 'demo')
     .filter((m) => isMethodAvailable(m, settings, vault))
     .filter((m) => !off.has(m));
-  if (off.has('demo')) return real;
-  return def === 'demo' ? ['demo', ...real] : [...real, 'demo'];
+  return withDemoPolicy(def, real, off);
 }
 
 /**

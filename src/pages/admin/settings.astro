@@ -992,7 +992,8 @@ const sections = [
     <h2 class="mb-2 text-lg font-bold">Payments</h2>
     <p class="mb-4 text-sm text-gray-500">
       Each method's config and keys are grouped together below. A method goes live once its key
-      (and, for Lightning, its node URL) is set; Demo is always available. Keys are stored
+      (and, for Lightning, its node URL) is set. Demo is offered only until a real method is
+      live, unless you make Demo the default. Keys are stored
       encrypted in D1 — write-only, never shown again.
     </p>
 
@@ -1176,7 +1177,8 @@ const sections = [
           <div>
             <p class="font-medium">Demo checkout</p>
             <p class="text-xs text-gray-500">
-              Always available — reserves stock and places a real, demo-tagged order (no charge).
+              Shown to buyers only while no real method is live (or when Demo is the default) —
+              reserves stock and places a real, demo-tagged order (no charge).
             </p>
           </div>
           <MethodToggle method="demo" enabled={pmMap.demo.enabled} label="Demo checkout" />

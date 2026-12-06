@@ -108,3 +108,4 @@
 | `src/pages/order/[token].astro`、`src/pages/admin/orders/[id].astro` | 支付方式标签表加 3 项 | 显示渠道 |
 | `src/pages/admin/settings.astro` | Payments 区：默认通道下拉与开关覆盖新通道；Stripe 卡片加钱包开关与 webhook 地址；新增 PayPal/支付宝/微信卡片（`PaymentRails.astro`）；`save_paypal/alipay/wechatpay`（保存前校验密钥格式）与 `test_payment`（测试连接）动作；一次性提示可显示测试结果 | ADR-003 §2 |
 | `src/features/i18n/messages/en.ts`、`zh.ts` | 新增支付通道按钮、设置指南、微信二维码页、订单支付方式文案；Stripe 按钮改为「Card · Apple Pay · Google Pay / 银行卡 · Apple Pay · Google Pay」 | ADR-003 §1；ADR-001 §4 |
+| `src/features/payments/index.ts`、`methods.ts`、`src/pages/admin/settings.astro` | 演示结账在任一真实通道可用后自动对买家隐藏（除非店主把演示设为默认）；策略抽成纯函数 `withDemoPolicy` 并有单测 | 上游「演示永远可用」会让正式店铺的顾客下免费测试单 |
