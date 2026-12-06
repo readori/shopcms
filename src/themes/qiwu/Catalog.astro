@@ -110,13 +110,26 @@ const tileTones = ['primary', 'promo', 'sage', 'sand'];
 {
   /* role="status" is the contract, not the wording: an empty catalog must
      announce itself to assistive technology rather than rendering a blank
-     grid. Reword it freely; keep the role and keep it non-empty. */
-  model.products.length === 0 && (
-    <p role="status" class="qiwu-empty">
-      <strong>{t(locale, 'catalog.emptyTitle')}</strong>
-      <span>{t(locale, 'catalog.emptyBody')}</span>
-    </p>
-  )
+     grid. Reword it freely; keep the role and keep it non-empty.
+     With filters active, "nothing yet" would be wrong: the shop has products,
+     the filters just exclude them. That state gets its own message (the same
+     words the filter control uses) and a way out. */
+  model.products.length === 0 &&
+    (model.filters?.active ? (
+      <p role="status" class="qiwu-empty qiwu-empty--filtered">
+        <strong>{t(locale, 'filter.none')}</strong>
+        {model.filters.clearHref && (
+          <a href={model.filters.clearHref} class="qiwu-btn qiwu-btn--outlined">
+            {t(locale, 'filter.clear')}
+          </a>
+        )}
+      </p>
+    ) : (
+      <p role="status" class="qiwu-empty">
+        <strong>{t(locale, 'catalog.emptyTitle')}</strong>
+        <span>{t(locale, 'catalog.emptyBody')}</span>
+      </p>
+    ))
 }
 
 <ul class="qiwu-grid qiwu-grid--4">

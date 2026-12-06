@@ -292,6 +292,7 @@ export const zh: Record<MessageKey, string> = {
   'review.outcome.invalid': '这件商品不在此订单中。',
 
   'filter.title': '筛选',
+  'filter.close': '关闭筛选',
   'filter.open': '筛选',
   'filter.active': '已选筛选条件',
   'filter.category': '品类',

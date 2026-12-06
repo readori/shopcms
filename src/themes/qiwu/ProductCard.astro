@@ -1,6 +1,7 @@
 ---
 import type { ProductCardModel } from '../../features/storefront/models';
 import StoreImage from '../../features/storefront/controls/StoreImage.astro';
+import StoreRating from '../../features/storefront/controls/StoreRating.astro';
 import { DEFAULT_LOCALE, type Locale } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
 
@@ -41,9 +42,31 @@ const Heading = headingLevel;
         fade
         class={`aspect-square w-full object-cover${card.inStock ? '' : ' opacity-60'}`}
       />
-      {!card.inStock && <span class="qiwu-badge qiwu-badge--soldout">{t(locale, 'product.soldOut')}</span>}
+      {
+        (card.onSale || !card.inStock) && (
+          <span class="qiwu-card__badges">
+            {card.onSale && <span class="qiwu-badge qiwu-badge--sale">{t(locale, 'product.sale')}</span>}
+            {!card.inStock && <span class="qiwu-badge qiwu-badge--soldout">{t(locale, 'product.soldOut')}</span>}
+          </span>
+        )
+      }
     </div>
     <Heading class="qiwu-card__name">{card.name}</Heading>
-    <p class="qiwu-price qiwu-card__price">{card.formattedPrice}</p>
+    {/* Current price first; a struck-through compare-at follows it. A variant
+        product is onSale (badge) but has no single compare-at to strike. */}
+    <p class="qiwu-card__pricing">
+      <span class:list={['qiwu-price qiwu-card__price', { 'qiwu-card__price--sale': card.compareAtPrice }]}>
+        {card.formattedPrice}
+      </span>
+      {
+        card.compareAtPrice && (
+          <s class="qiwu-card__was">
+            <span class="sr-only">{t(locale, 'product.wasPrice')}</span>
+            {card.compareAtPrice}
+          </s>
+        )
+      }
+    </p>
+    {card.rating && <StoreRating rating={card.rating} locale={locale} class="qiwu-card__rating" />}
   </a>
 </li>

@@ -3,6 +3,7 @@ import type { ProductDetailModel, ProductPurchaseModel } from '../../features/st
 import ProductCard from './ProductCard.astro';
 import ProductGallery from '../../features/storefront/controls/ProductGallery.astro';
 import ProductPurchaseForm from '../../features/storefront/controls/ProductPurchaseForm.astro';
+import StoreRating from '../../features/storefront/controls/StoreRating.astro';
 import { t } from '../../features/i18n/t';
 
 /**
@@ -25,6 +26,9 @@ interface Props {
 
 const { model, purchase } = Astro.props;
 const locale = model.locale ?? 'en';
+// "Save {amount}" / 「省 {amount}」: the amount sits in its own element so the
+// variant script can rewrite it; the words around it come from the catalog.
+const [savePre = '', savePost = ''] = t(locale, 'product.save', { amount: '\u0001' }).split('\u0001');
 ---
 
 <a href={model.backHref} class="qiwu-back">&larr; {t(locale, 'product.backToShop')}</a>
@@ -53,15 +57,47 @@ const locale = model.locale ?? 'en';
 
     <h1 class="qiwu-pdp__title qiwu-brush">{model.name}</h1>
     {model.digitalDelivery && <p class="qiwu-tag">{t(locale, 'product.digitalDownload')}</p>}
-    <p
-      class="qiwu-pdp__price"
-      data-price-display
-      data-base={model.priceCents}
-      data-currency={model.currency}
-    >
-      {model.priceVaries && <span>{t(locale, 'product.from')}</span>}
-      {model.formattedPrice}
-    </p>
+    {
+      model.rating && (
+        <a href="#reviews" class="qiwu-pdp__rating">
+          <StoreRating rating={model.rating} locale={locale} />
+        </a>
+      )
+    }
+    {/* Price block (spec 2.4): current price, struck-through original and a
+        "Save" badge. The variant script rewrites [data-compare-at-display] and
+        [data-savings-display] and toggles their `hidden`; the wrappers hide
+        themselves with :has() so no orphan "Was" / "Save" words remain. */}
+    <div class="qiwu-pdp__pricebox">
+      <p
+        class="qiwu-pdp__price"
+        data-price-display
+        data-base={model.priceCents}
+        data-currency={model.currency}
+      >
+        {model.priceVaries && <span>{t(locale, 'product.from')}</span>}
+        {model.formattedPrice}
+      </p>
+      {
+        model.onSale && (
+          <>
+            <span class="qiwu-pdp__was">
+              <span class="sr-only">{t(locale, 'product.wasPrice')}</span>
+              <s data-compare-at-display hidden={!model.compareAtPrice}>
+                {model.compareAtPrice}
+              </s>
+            </span>
+            <span class="qiwu-badge qiwu-badge--sale qiwu-pdp__save">
+              {savePre}
+              <span data-savings-display hidden={!model.savings}>
+                {model.savings}
+              </span>
+              {savePost}
+            </span>
+          </>
+        )
+      }
+    </div>
     {
       /* data-low-stock is the contract, not the wording. Reword or restyle it
          freely; keep the marker so scarcity stays distinguishable from normal
@@ -78,7 +114,12 @@ const locale = model.locale ?? 'en';
       )
     }
 
-    <div class="qiwu-buy">
+    <div
+      class="qiwu-buy"
+      data-label-decrease={t(locale, 'cart.decrease')}
+      data-label-increase={t(locale, 'cart.increase')}
+      data-label-max={t(locale, 'cart.max', { n: '{n}' })}
+    >
       <ProductPurchaseForm model={purchase} locale={locale} />
     </div>
 
@@ -124,3 +165,57 @@ const locale = model.locale ?? 'en';
     </section>
   )
 }
+
+<script>
+  // @ts-nocheck -- plain-JS client script (annotations would ship to the browser)
+  // Progressive enhancement: the quantity field is a plain number input that
+  // works alone. With script it gains the spec's - / + buttons (48x48 around a
+  // 56px field), clamped to 1..max, with "-" disabled at 1 and "+" at the max.
+  document.querySelectorAll('[data-purchase-qty]').forEach((box) => {
+    const input = box.querySelector('input[type="number"]');
+    const host = box.closest('[data-label-decrease]');
+    if (!(input instanceof HTMLInputElement) || !(host instanceof HTMLElement)) return;
+    const max = () => Math.max(1, Math.floor(Number(input.max)) || 99);
+    const value = () => {
+      const n = Math.floor(Number(input.value));
+      return Math.min(max(), Math.max(1, Number.isFinite(n) ? n : 1));
+    };
+    const wrap = document.createElement('div');
+    wrap.className = 'qiwu-stepper';
+    const button = (kind, label, glyph) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'qiwu-stepper__button';
+      b.dataset.qtyStep = kind;
+      b.setAttribute('aria-label', label);
+      const g = document.createElement('span');
+      g.setAttribute('aria-hidden', 'true');
+      g.textContent = glyph;
+      b.append(g);
+      return b;
+    };
+    const minus = button('minus', host.dataset.labelDecrease, '\u2212');
+    const plus = button('plus', host.dataset.labelIncrease, '+');
+    const hint = document.createElement('span');
+    hint.className = 'qiwu-stepper__hint';
+    hint.setAttribute('role', 'status');
+    input.before(wrap);
+    wrap.append(minus, input, plus);
+    wrap.after(hint);
+    const sync = () => {
+      const v = value();
+      minus.disabled = v <= 1;
+      plus.disabled = v >= max();
+      hint.textContent = v >= max() ? (host.dataset.labelMax || '').replace('{n}', String(max())) : '';
+    };
+    const set = (v) => {
+      input.value = String(v);
+      sync();
+    };
+    minus.addEventListener('click', () => set(value() - 1));
+    plus.addEventListener('click', () => set(value() + 1));
+    input.addEventListener('input', sync);
+    input.addEventListener('change', () => set(value()));
+    sync();
+  });
+</script>

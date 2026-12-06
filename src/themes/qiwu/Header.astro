@@ -4,6 +4,7 @@ import StoreNav from '../../features/storefront/controls/StoreNav.astro';
 import StoreSearch from '../../features/storefront/controls/StoreSearch.astro';
 import StoreCartControl from '../../features/storefront/controls/StoreCartControl.astro';
 import StoreAccountControl from '../../features/storefront/controls/StoreAccountControl.astro';
+import FilterSheet from './FilterSheet.astro';
 import { t } from '../../features/i18n/t';
 
 /**
@@ -29,6 +30,7 @@ const switchPath = new URL(model.localeSwitch.href, 'https://x.invalid').pathnam
 const path = switchPath.replace(/^\/zh(?=\/|$)/, '') || '/';
 const inSection = (root: string) => path === root || path.startsWith(`${root}/`);
 // Checkout/payment flows stay focused: no bottom bar there.
+const hasFilters = inSection('/products') || inSection('/categories');
 const hideBottomNav = ['/checkout', '/express', '/pay', '/order'].some(inSection);
 const bottomItems = [
   { key: 'home', href: '/', label: t(locale, 'nav.home'), current: path === '/' },
@@ -127,3 +129,6 @@ const bottomItems = [
     </nav>
   )
 }
+
+{/* Filter bottom sheet: only on the pages that render the filters. */}
+{hasFilters && <FilterSheet locale={locale} />}

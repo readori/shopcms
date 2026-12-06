@@ -83,3 +83,4 @@
 | `src/features/reviews/sql.ts`、`db.ts`、`src/features/products/db.ts`、`src/features/storefront/productCard.ts` | 卡片额外列加 `variant_min_price`、`variant_in_stock_count`；有规格时卡片显示最低规格价、有货按规格判断 | 与详情页表头及筛选同一规则 |
 | `src/features/seo/jsonld.ts`、`src/features/storefront/productDetail.ts` | AggregateOffer 的 low/high 价取有货规格，全部无货时回退全部有效规格（`offerPricesCents`） | 价格区间应反映当前可买的规格 |
 | `src/features/i18n/messages/en.ts`、`zh.ts` | 新增键 `filter.close`（「关闭筛选」），供 qiwu 主题的筛选底部表单关闭按钮使用 | 主题模板只能通过 `t()` 取文案，现有键里没有「关闭筛选」 |
+| `src/pages/partials/cart.astro` | 抽屉里商品缩略图链接加 `aria-label={l.product.name}` | 图片 alt 为空，链接没有可访问名称（axe `link-name`），主题 CSS 无法修复 |

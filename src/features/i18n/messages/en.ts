@@ -316,6 +316,7 @@ export const en = {
   'review.outcome.invalid': 'That product is not part of this order.',
 
   'filter.title': 'Filters',
+  'filter.close': 'Close filters',
   'filter.open': 'Filters',
   'filter.active': 'Active filters',
   'filter.category': 'Category',
