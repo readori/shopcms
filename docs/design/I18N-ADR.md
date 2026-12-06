@@ -39,3 +39,17 @@
 
 - 本仓库在 `Layout.astro`、`middleware.ts`、店面页面和控件上与上游 minshop 分叉。所有分叉记录在 `docs/UPSTREAM-DIVERGENCE.md`，合并上游时逐条核对。
 - 改上游代码的工作由新代理 `fullstack-dev` 负责。主题仍归 `frontend-dev`。
+
+## 补充决定：2b 内容翻译（总指挥，2026-12-06）
+
+- **存储**：语言固定为两种，所以不建通用 `*_translations` 表，而是增量迁移加列（不变量 6）：
+  - `products.name_zh`、`products.description_zh`
+  - `categories.name_zh`
+  - `pages.title_zh`、`pages.body_zh`
+  - 菜单项（页头/页脚菜单所在的表）加 `label_zh`
+
+  列允许为空。为空时回退到原文，所以老数据和只录一种语言的商家不受影响。
+- **读取**：在数据层按 locale 选择字段，例如 `COALESCE(NULLIF(name_zh,''), name)`。模板与模型不感知列名。英文输出逐字节不变。
+- **后台**：现有表单加「中文」字段组（商品名称与描述、品类名称、页面标题与正文、菜单标签）。页面正文仍是 Markdown、`html: false`，走同一个 `renderMarkdown()`（不变量 11）。
+- **搜索**：FTS5 的 unicode61 不切分中文。含 CJK 字符的查询在 `name_zh` / `description_zh` / `name` 上做有上限的参数化 `LIKE` 匹配。拉丁字符查询仍走现有 FTS。不重建 FTS 表。
+- **结构化数据与 sitemap**：交给 seo-engineer 在 2b 之后完成（按语言输出 JSON-LD；sitemap 加 `xhtml:link` 中英备选）。
