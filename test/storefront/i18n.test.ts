@@ -5,6 +5,13 @@ import Header from '#theme/Header.astro';
 import { buildPaginationModel, buildSortModel } from '../../src/features/storefront/catalog';
 import { buildShellModel } from '../../src/features/storefront/shell';
 import type { CatalogPageModel } from '../../src/features/storefront/models';
+import { resolveTheme } from '../../scripts/themes.mjs';
+
+// Translated storefront chrome (language switch, Chinese labels) is a feature of
+// this store's qiwu theme. The shipped upstream themes (default, studio, market)
+// stay English and must not be edited (CLAUDE.md), so the theme matrix in CI
+// (`THEME=<id> npm run verify:theme`) runs this suite only for qiwu.
+const themeId = resolveTheme().id;
 
 const render = async (component: unknown, props: Record<string, unknown>) => {
   const container = await AstroContainer.create();
@@ -30,7 +37,7 @@ const shell = (locale: 'en' | 'zh') =>
         : { href: '/products', label: 'EN', hreflang: 'en', lang: 'en' },
   });
 
-describe('translated storefront chrome', () => {
+describe.skipIf(themeId !== 'qiwu')('translated storefront chrome (qiwu theme)', () => {
   it('renders the zh header with translated controls and the language switch', async () => {
     const html = await render(Header, { model: shell('zh') });
 

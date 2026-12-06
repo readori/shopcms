@@ -74,6 +74,10 @@ const cards = withExtras
 const fillerCards = withExtras
   .slice(products.length)
   .map((product) => buildProductCard(product, cardOptions));
+// ProductCard gets `locale` through a spread ({...{ card, index, locale }}): it is
+// an optional theme prop that only translated themes (qiwu) declare. A spread
+// skips TypeScript's excess-prop check, so the English upstream themes, whose
+// Props lack it, still type-check in the CI theme matrix and simply ignore it.
 ---
 
 <Layout title={q ? t(locale, 'search.titleQuery', { q }) : t(locale, 'search.title')} noindex>
@@ -114,7 +118,7 @@ const fillerCards = withExtras
     products.length > 0 && (
       <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
         {cards.map((card, i) => (
-          <ProductCard card={card} index={i} locale={locale} />
+          <ProductCard {...{ card, index: i, locale }} />
         ))}
       </ul>
     )
@@ -128,7 +132,7 @@ const fillerCards = withExtras
         </p>
         <ul class="grid grid-cols-2 gap-x-6 gap-y-12 lg:grid-cols-3">
           {fillerCards.map((card, i) => (
-            <ProductCard card={card} index={i} locale={locale} />
+            <ProductCard {...{ card, index: i, locale }} />
           ))}
         </ul>
       </>
