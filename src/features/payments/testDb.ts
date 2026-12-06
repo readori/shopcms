@@ -21,7 +21,7 @@ export function fakePendingDb(): { db: D1Database; rows: Row[] } {
             async run() {
               if (/^\s*INSERT INTO pending_payments/.test(sql)) {
                 const cols = /\(([^)]+)\)\s*VALUES/.exec(sql)![1].split(',').map((c) => c.trim());
-                const row: Row = { status: 'pending' };
+                const row: Row = { status: 'pending', capture_attempts: 0, last_checked_at: null };
                 cols.forEach((c, i) => (row[c] = args[i]));
                 // Map the SQL column names onto what SELECT * would return.
                 row.items = row.items ?? null;
@@ -31,6 +31,18 @@ export function fakePendingDb(): { db: D1Database; rows: Row[] } {
               if (/UPDATE pending_payments SET status = 'settled'/.test(sql)) {
                 const row = rows.find((r) => r.payment_hash === args[0]);
                 if (row) row.status = 'settled';
+                return { success: true };
+              }
+              if (/UPDATE pending_payments SET last_checked_at/.test(sql)) {
+                const [at, hash, before] = args as string[];
+                const row = rows.find((r) => r.payment_hash === hash);
+                const due = row && row.status === 'pending' && (!row.last_checked_at || String(row.last_checked_at) <= before);
+                if (due) row!.last_checked_at = at;
+                return { success: true, meta: { changes: due ? 1 : 0 } };
+              }
+              if (/UPDATE pending_payments SET capture_attempts/.test(sql)) {
+                const row = rows.find((r) => r.payment_hash === args[0]);
+                if (row) row.capture_attempts = Number(row.capture_attempts ?? 0) + 1;
                 return { success: true };
               }
               throw new Error(`fakePendingDb: unsupported statement: ${sql}`);

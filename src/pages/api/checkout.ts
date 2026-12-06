@@ -50,6 +50,7 @@ import { getLightningBackend } from '../../features/payments/lightning';
 import { clampQty } from '../../features/storefront/qty';
 import { getLocale } from '../../features/i18n/locales';
 import { localizeHref } from '../../features/i18n/href';
+import { t } from '../../features/i18n/t';
 
 export const prerender = false;
 
@@ -243,6 +244,15 @@ export const POST: APIRoute = async ({ request, cookies, url, redirect, locals }
   const available = enabledMethods(settings);
   // No method enabled → no checkout. Bounce back to the cart (which says so).
   if (available.length === 0) return redirect('/cart', 303);
+  // An explicit pick that is configured but NOT enabled (switched off, or demo hidden
+  // behind a live rail) is refused outright — silently paying with a different rail
+  // than the one the buyer clicked would be worse than saying no.
+  if (requestedRaw && isPaymentMethod(requestedRaw) && !available.includes(requested)) {
+    return redirect(
+      localizeHref(`/cart?error=${encodeURIComponent(t(locale, 'checkout.err.methodUnavailable'))}`, locale),
+      303,
+    );
+  }
   // Cart checkout passes an explicit method (the picker buttons). Express buy-now
   // passes none → use the store's default (available[0] — the default rail first).
   const selected: PaymentMethod =

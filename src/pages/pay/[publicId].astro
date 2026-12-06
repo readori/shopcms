@@ -16,7 +16,9 @@ import {
   settleLightningOnLoad,
   settleRailOnLoad,
 } from '../../features/payments/checkout/settle';
+import { isMethodEnabled } from '../../features/payments';
 import { getLocale, localePrefix } from '../../features/i18n/locales';
+import { localizeHref } from '../../features/i18n/href';
 import { t } from '../../features/i18n/t';
 
 const locale = getLocale(Astro.locals);
@@ -72,6 +74,15 @@ const payExpired =
 const ctx = Astro.locals.cfContext;
 const waitUntil = ctx ? ctx.waitUntil.bind(ctx) : undefined;
 
+// Demo only while it is an enabled method (not disabled, not hidden behind a live
+// real rail). A stale demo checkout is sent back to the cart rather than offered.
+const backToCart = () =>
+  Astro.redirect(
+    localizeHref(`/cart?error=${encodeURIComponent(t(locale, 'checkout.err.methodUnavailable'))}`, locale),
+    303,
+  );
+if (isDemo && !isMethodEnabled('demo', Astro.locals.settings)) return backToCart();
+
 let declined: string | null = null;
 if (isDemo && Astro.request.method === 'POST' && !payExpired) {
   // Middleware already loaded the settings overlay for this document — hand it
@@ -83,6 +94,7 @@ if (isDemo && Astro.request.method === 'POST' && !payExpired) {
     Astro.locals.settings,
     waitUntil,
   );
+  if (result.refused) return backToCart();
   // Settled → the order page, addressed by the SAME guest param (token or legacy).
   if (result.settled) return Astro.redirect(`/order/${guestParam}`, 303);
   declined = result.declined ?? null;

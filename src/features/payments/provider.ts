@@ -116,6 +116,12 @@ export interface WebhookResult {
   order?: PaidOrderInput;
   /** Present only when the event reports a refund made at the provider. */
   refundSync?: RefundSyncInput;
+  /**
+   * An AUTHENTIC notification that reports a final paid status, but whose
+   * confirming query did not say paid (or failed). The webhook route must answer
+   * non-success so the provider retries; acknowledging it would lose the sale.
+   */
+  retry?: boolean;
 }
 
 /**

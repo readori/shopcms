@@ -481,7 +481,9 @@ export async function recordPaidOrder(
     o.deliveryMethod ?? null,
     o.discountCents ?? 0,
     o.taxCents ?? 0,
-    o.currency,
+    // Stripe reports lowercase, the redirect rails uppercase; one spelling in the table
+    // keeps any currency comparison or grouping case-safe (refund sync already folds case).
+    o.currency.toLowerCase(),
     o.shippingAddress ? JSON.stringify(o.shippingAddress) : null,
     o.paymentMethod ?? null,
     // Stripe PaymentIntent. Refund webhooks identify the charge and its payment

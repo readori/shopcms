@@ -49,7 +49,7 @@ export async function testRailConnection(
         if (settings.wechatpayMode !== 'direct') return stripeNote('WeChat Pay');
         const { client } = await loadWechatPay(db);
         const r = await client.queryRaw(`probe${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`);
-        return interpretWechatProbe(r.status, r.json);
+        return interpretWechatProbe(r.status, r.json, r.verified);
       }
       default:
         return { ok: false, message: 'This method has no connection test.' };

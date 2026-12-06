@@ -1,21 +1,28 @@
-import { KeyFormatError, privateKeyToPkcs8, publicKeyToSpki } from './crypto/rsa';
+import { KeyFormatError, importRsaPrivateKey, importRsaPublicKey } from './crypto/rsa';
+
+const CERT_MESSAGE = (what: string) =>
+  `That is a certificate, not a ${what}. Paste the key itself (-----BEGIN ${what === 'private key' ? 'PRIVATE KEY' : 'PUBLIC KEY'}-----).`;
 
 /**
  * Sanity-check a pasted payment credential BEFORE it is encrypted and stored, so a
  * wrong paste fails on Save instead of on the first customer's payment. Returns a
  * short message about what is wrong (never the value), or null when it is fine.
  */
-export function validatePaymentSecret(name: string, value: string): string | null {
+export async function validatePaymentSecret(name: string, value: string): Promise<string | null> {
   const v = value.trim();
   try {
     switch (name) {
       case 'alipay_private_key':
       case 'wechat_private_key':
-        privateKeyToPkcs8(v);
+        // Actually import it (PKCS#8 after the PKCS#1 wrap): a well-formed header around
+        // garbage, or a key Web Crypto refuses, must fail here and not on the first sale.
+        if (/BEGIN CERTIFICATE/.test(v)) return CERT_MESSAGE('private key');
+        await importRsaPrivateKey(v);
         return null;
       case 'alipay_public_key':
       case 'wechat_platform_public_key':
-        publicKeyToSpki(v);
+        if (/BEGIN CERTIFICATE/.test(v)) return CERT_MESSAGE('public key');
+        await importRsaPublicKey(v);
         return null;
       case 'wechat_apiv3_key':
         return new TextEncoder().encode(v).length === 32
@@ -41,7 +48,10 @@ export function validatePaymentSecret(name: string, value: string): string | nul
         return null;
     }
   } catch (err) {
-    return err instanceof KeyFormatError ? err.message : 'That key could not be read.';
+    if (err instanceof KeyFormatError) return err.message;
+    return name.endsWith('private_key')
+      ? 'That is not a usable RSA private key. Paste the PEM exactly as downloaded (PKCS#8 or PKCS#1), not a certificate.'
+      : 'That is not a usable RSA public key. Paste the PEM exactly as shown (SPKI or PKCS#1), not a certificate.';
   }
 }
 
@@ -62,10 +72,10 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 /** Validate every supplied (non-blank) value; first problem wins, labelled by field. */
-export function firstSecretProblem(values: Record<string, string>): string | null {
+export async function firstSecretProblem(values: Record<string, string>): Promise<string | null> {
   for (const [name, value] of Object.entries(values)) {
     if (!value.trim()) continue;
-    const problem = validatePaymentSecret(name, value);
+    const problem = await validatePaymentSecret(name, value);
     if (problem) return `${FIELD_LABELS[name] ?? name}: ${problem}`;
   }
   return null;

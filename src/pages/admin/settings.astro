@@ -65,6 +65,12 @@ const capabilities: RuntimeCapabilities = {
 // CLEAN url (no ?msg lingering) — the GET below reads + clears it (Post/Redirect/Get).
 let validationError = '';
 let flashMessage = 'Settings updated';
+const chosenMode = (v: FormDataEntryValue | null): 'stripe' | 'direct' | null => {
+  const m = String(v ?? '');
+  return m === 'direct' || m === 'stripe' ? m : null;
+};
+const MODE_SWITCH_NOTICE =
+  'Mode changed. Payments already started in the old mode can no longer be confirmed here, and refunds use the NEW mode, so an order paid in the old mode must be refunded in that provider\'s own dashboard. Make sure nothing was mid-payment.';
 if (Astro.request.method === 'POST') {
   const form = await Astro.request.formData();
   const action = form.get('_action');
@@ -291,23 +297,30 @@ if (Astro.request.method === 'POST') {
     // Wallets default ON (absent); only OFF is stored.
     await setSetting(env.DB, 'stripe_wallets', String(form.get('stripe_wallets')) === '1' ? null : '0');
   } else if (action === 'save_paypal') {
-    validationError = firstSecretProblem(suppliedSecrets(PAYPAL_SECRETS)) ?? '';
+    validationError = (await firstSecretProblem(suppliedSecrets(PAYPAL_SECRETS))) ?? '';
     if (!validationError) {
       await setSetting(env.DB, 'paypal_mode', String(form.get('paypal_mode')) === 'live' ? 'live' : null);
       await applySecrets(PAYPAL_SECRETS);
     }
   } else if (action === 'save_alipay') {
-    validationError = firstSecretProblem(suppliedSecrets(ALIPAY_SECRETS)) ?? '';
+    validationError = (await firstSecretProblem(suppliedSecrets(ALIPAY_SECRETS))) ?? '';
     if (!validationError) {
-      // Stored explicitly (never "absent"): choosing a mode is what opts the rail in.
-      await setSetting(env.DB, 'alipay_mode', String(form.get('alipay_mode')) === 'direct' ? 'direct' : 'stripe');
+      // Opt-in: a mode must be CHOSEN. The blank option (and any unknown value) leaves the
+      // rail off, so saving the card with Stripe keys present never silently enables it.
+      const before = (await getStoreSettings(env.DB)).alipayMode;
+      const chosen = chosenMode(form.get('alipay_mode'));
+      await setSetting(env.DB, 'alipay_mode', chosen);
+      if (before && chosen && before !== chosen) flashMessage = MODE_SWITCH_NOTICE;
       await setSetting(env.DB, 'alipay_env', String(form.get('alipay_env')) === 'live' ? 'live' : null);
       await applySecrets(ALIPAY_SECRETS);
     }
   } else if (action === 'save_wechatpay') {
-    validationError = firstSecretProblem(suppliedSecrets(WECHAT_SECRETS)) ?? '';
+    validationError = (await firstSecretProblem(suppliedSecrets(WECHAT_SECRETS))) ?? '';
     if (!validationError) {
-      await setSetting(env.DB, 'wechatpay_mode', String(form.get('wechatpay_mode')) === 'direct' ? 'direct' : 'stripe');
+      const before = (await getStoreSettings(env.DB)).wechatpayMode;
+      const chosen = chosenMode(form.get('wechatpay_mode'));
+      await setSetting(env.DB, 'wechatpay_mode', chosen);
+      if (before && chosen && before !== chosen) flashMessage = MODE_SWITCH_NOTICE;
       await setSetting(env.DB, 'wechatpay_h5', String(form.get('wechatpay_h5')) === '1' ? '1' : null);
       await applySecrets(WECHAT_SECRETS);
     }

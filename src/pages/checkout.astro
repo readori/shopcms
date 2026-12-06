@@ -25,6 +25,7 @@ import {
   WECHATPAY_CHECKOUT_TTL_SECONDS,
   RESERVATION_EXPIRY_GRACE_SECONDS,
   isMethodAvailable,
+  isMethodEnabled,
   hostedByStripe,
   getPaymentProvider,
 } from '../features/payments';
@@ -71,6 +72,16 @@ if (
   hostedByStripe(rail, Astro.locals.settings)
 )
   return Astro.redirect('/cart', 303);
+// Configured is not enough: the rail must also be ENABLED for buyers — not switched
+// off in Settings → Payments, and (for demo) not hidden because a real rail is live.
+// Without this, /checkout?method=demo auto-submits and records a paid order that
+// nobody paid for.
+if (!isMethodEnabled(rail, Astro.locals.settings)) {
+  return Astro.redirect(
+    localizeHref(`/cart?error=${encodeURIComponent(t(locale, 'checkout.err.methodUnavailable'))}`, locale),
+    303,
+  );
+}
 
 // Order lines: buy-now (product_id [+ variant/extras]) or the whole cart. All
 // selectors arrive as prefixed public IDs (prod_/var_/xtra_ — api/checkout.ts

@@ -234,10 +234,27 @@ export interface ProbeResult {
  * request signature and merchant; anything about signatures or merchant is a
  * credentials problem. Never echoes a value.
  */
-export function interpretWechatProbe(status: number, json: Record<string, unknown> | null): ProbeResult {
+export function interpretWechatProbe(
+  status: number,
+  json: Record<string, unknown> | null,
+  verified = false,
+): ProbeResult {
   const code = typeof json?.code === 'string' ? json.code : '';
   if ((status === 404 && code === 'ORDER_NOT_EXIST') || status === 200) {
-    return { ok: true, message: 'Connected: WeChat Pay accepted the merchant ID and request signature.' };
+    // The merchant side is fine. Whether the reply verifies proves the other half:
+    // that the pasted WeChat Pay public key AND its key id are the ones WeChat signs with.
+    // (The APIv3 key cannot be proven by a query; it is only used to decrypt notifications.)
+    return verified
+      ? {
+          ok: true,
+          message:
+            'Connected: WeChat Pay accepted the merchant ID and request signature, and its reply verified against your WeChat Pay public key and key ID.',
+        }
+      : {
+          ok: false,
+          message:
+            "WeChat Pay accepted the request, but its reply's signature does not match your WeChat Pay public key / key ID. Check that the public key and its PUB_KEY_ID_… belong together and are the ones shown in the merchant platform.",
+        };
   }
   if (status === 401 || /SIGN|CERT|NO_AUTH/.test(code)) {
     return {

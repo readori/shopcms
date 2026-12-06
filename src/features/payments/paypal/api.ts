@@ -83,13 +83,42 @@ export interface PayPalOrder {
   }>;
 }
 
-/** The buyer-approval URL (`payer-action` for the current API, `approve` for legacy). */
+/** Hosts PayPal sends buyers to for approval (live, sandbox). */
+const APPROVAL_HOSTS = new Set(['www.paypal.com', 'www.sandbox.paypal.com']);
+
+/** True for an https URL on PayPal's own approval hosts, with no embedded credentials. */
+export function isPayPalApprovalUrl(href: unknown): href is string {
+  if (typeof href !== 'string') return false;
+  try {
+    const u = new URL(href);
+    return u.protocol === 'https:' && APPROVAL_HOSTS.has(u.hostname) && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The buyer-approval URL (`payer-action` for the current API, `approve` for legacy).
+ * Fail closed: the buyer is redirected here, so a link off PayPal's hosts is dropped.
+ */
 export function approvalUrl(order: PayPalOrder): string | null {
   const link =
     order.links?.find((l) => l.rel === 'payer-action') ??
     order.links?.find((l) => l.rel === 'approve');
-  return link?.href && link.href.startsWith('https://') ? link.href : null;
+  return isPayPalApprovalUrl(link?.href) ? link!.href! : null;
 }
+
+/**
+ * 422 issues on capture that mean "this attempt was declined; the buyer can try
+ * again" (approve again / another funding source) rather than "something broke".
+ */
+export const CAPTURE_DECLINE_ISSUES: ReadonlySet<string> = new Set([
+  'INSTRUMENT_DECLINED',
+  'TRANSACTION_REFUSED',
+  'PAYER_ACTION_REQUIRED',
+  'PAYER_CANNOT_PAY',
+  'TRANSACTION_LIMIT_EXCEEDED',
+]);
 
 export type OrderVerdict =
   | { status: 'paid'; captureId: string; payerEmail: string | null }

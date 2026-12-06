@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createPayPalProvider } from './paypal';
 import { createPayPalClient } from './paypal/client';
 import { buildVerifyWebhookBody, evaluateOrder, approvalUrl } from './paypal/api';
+import { bumpCaptureAttempts } from './lightning/pending';
 import { fakePendingDb, json, stubFetch, type RecordedCall } from './testDb';
 import type { CreateCheckoutParams } from './provider';
 
@@ -27,7 +28,15 @@ const params = (over: Partial<CreateCheckoutParams> = {}): CreateCheckoutParams 
 });
 
 /** Routes a stubbed PayPal API. `orderState` is what GET/capture report. */
-function paypalApi(state: { status: string; amount?: string; currency?: string; custom?: string; verify?: string }) {
+function paypalApi(state: {
+  status: string;
+  amount?: string;
+  currency?: string;
+  custom?: string;
+  verify?: string;
+  /** Make the next captures fail like PayPal's 422 declines. */
+  captureFail?: { status: number; issue: string } | null;
+}) {
   const completed = () => ({
     id: ORDER_ID,
     status: 'COMPLETED',
@@ -68,6 +77,9 @@ function paypalApi(state: { status: string; amount?: string; currency?: string; 
       });
     }
     if (c.url.endsWith(`/v2/checkout/orders/${ORDER_ID}/capture`)) {
+      if (state.captureFail) {
+        return json({ name: 'UNPROCESSABLE_ENTITY', details: [{ issue: state.captureFail.issue }] }, state.captureFail.status);
+      }
       state.status = 'COMPLETED';
       return json(completed());
     }
@@ -288,8 +300,22 @@ describe('PayPal client', () => {
 
 describe('PayPal pure helpers', () => {
   it('finds the approval link and refuses non-https links', () => {
-    expect(approvalUrl({ links: [{ rel: 'approve', href: 'https://x/y' }] })).toBe('https://x/y');
-    expect(approvalUrl({ links: [{ rel: 'approve', href: 'http://x/y' }] })).toBeNull();
+    const ok = 'https://www.paypal.com/checkoutnow?token=5O1';
+    expect(approvalUrl({ links: [{ rel: 'approve', href: ok }] })).toBe(ok);
+    expect(approvalUrl({ links: [{ rel: 'payer-action', href: 'https://www.sandbox.paypal.com/x' }] })).toBe(
+      'https://www.sandbox.paypal.com/x',
+    );
+    expect(approvalUrl({ links: [{ rel: 'approve', href: 'http://www.paypal.com/y' }] })).toBeNull();
+    // Off-PayPal hosts fail closed, including look-alikes and credential tricks.
+    for (const href of [
+      'https://x/y',
+      'https://evil.example/www.paypal.com',
+      'https://www.paypal.com.evil.example/y',
+      'https://www.paypal.com@evil.example/y',
+      'https://paypal.com/y',
+    ]) {
+      expect(approvalUrl({ links: [{ rel: 'approve', href }] })).toBeNull();
+    }
     expect(approvalUrl({})).toBeNull();
   });
 
@@ -322,3 +348,199 @@ describe('PayPal pure helpers', () => {
     expect(evaluateOrder(order, { publicId: 'p', totalMinor: 100, currency: 'USD' }).status).toBe('unpaid');
   });
 });
+
+describe('PayPal capture after the hold expired (S2)', () => {
+  it('does not capture once the pending row has expired, and says expired', async () => {
+    const { api, rows, provider } = setup({ status: 'APPROVED' });
+    await provider.createCheckout(params());
+    rows[0].expires_at = new Date(Date.now() - 1000).toISOString();
+    const result = await provider.confirmPayment!(ORDER_ID);
+    expect(result.type).toBe('paypal.expired');
+    expect(result.order).toBeUndefined();
+    expect(api.calls.some((c) => c.url.endsWith('/capture'))).toBe(false);
+  });
+
+  it('treats a row marked expired the same way', async () => {
+    const { api, rows, provider } = setup({ status: 'APPROVED' });
+    await provider.createCheckout(params());
+    rows[0].status = 'expired';
+    expect((await provider.confirmPayment!(ORDER_ID)).type).toBe('paypal.expired');
+    expect(api.calls.some((c) => c.url.endsWith('/capture'))).toBe(false);
+  });
+
+  it('still records money that was ALREADY captured, even after expiry', async () => {
+    const { rows, provider } = setup({ status: 'COMPLETED' });
+    await provider.createCheckout(params());
+    rows[0].expires_at = new Date(Date.now() - 1000).toISOString();
+    const result = await provider.confirmPayment!(ORDER_ID);
+    expect(result.type).toBe('paypal.paid');
+  });
+
+  it('applies to the webhook path too: acknowledged, not captured, not retried', async () => {
+    const { api, rows, provider } = setup({ status: 'APPROVED' });
+    await provider.createCheckout(params());
+    rows[0].expires_at = new Date(Date.now() - 1000).toISOString();
+    const result = await provider.verifyWebhook(
+      JSON.stringify({ id: 'E', event_type: 'CHECKOUT.ORDER.APPROVED', resource: { id: ORDER_ID } }),
+      webhookHeaders(),
+    );
+    expect(result.type).toBe('paypal.expired');
+    expect(result.retry).toBeUndefined();
+    expect(api.calls.some((c) => c.url.endsWith('/capture'))).toBe(false);
+  });
+});
+
+describe('PayPal declined capture (S5)', () => {
+  const declined = { status: 422, issue: 'INSTRUMENT_DECLINED' };
+
+  it('reports a decline, keeps the approve link on the row, and records nothing', async () => {
+    const state = { status: 'APPROVED', captureFail: declined };
+    const { rows, provider } = setup(state);
+    await provider.createCheckout(params());
+    expect(rows[0].pay_url).toBe(`https://www.sandbox.paypal.com/checkoutnow?token=${ORDER_ID}`);
+    const result = await provider.confirmPayment!(ORDER_ID);
+    expect(result.type).toBe('paypal.declined');
+    expect(result.order).toBeUndefined();
+  });
+
+  it('uses a fresh PayPal-Request-Id for the next attempt, the same one for a racing duplicate', async () => {
+    const state: Parameters<typeof setup>[0] = { status: 'APPROVED', captureFail: declined };
+    const { api, rows, provider } = setup(state);
+    await provider.createCheckout(params());
+    await provider.confirmPayment!(ORDER_ID);
+    await provider.confirmPayment!(ORDER_ID);
+    state.captureFail = null;
+    const result = await provider.confirmPayment!(ORDER_ID);
+    expect(result.type).toBe('paypal.paid');
+    const ids = api.calls.filter((c) => c.url.endsWith('/capture')).map((c) => c.headers['paypal-request-id']);
+    expect(ids[0]).toBe('capture-ord_abcdefghjk');
+    expect(ids[1]).toBe('capture-ord_abcdefghjk-1');
+    expect(ids[2]).toBe('capture-ord_abcdefghjk-2');
+    expect(rows[0].capture_attempts).toBe(2);
+  });
+
+  it('other 422s and server errors are not declines: they throw so the caller can retry', async () => {
+    const { provider } = setup({ status: 'APPROVED', captureFail: { status: 422, issue: 'SOMETHING_ELSE' } });
+    await provider.createCheckout(params());
+    await expect(provider.confirmPayment!(ORDER_ID)).rejects.toMatchObject({ status: 422 });
+    const boom = setup({ status: 'APPROVED', captureFail: { status: 500, issue: 'X' } });
+    await boom.provider.createCheckout(params());
+    await expect(boom.provider.confirmPayment!(ORDER_ID)).rejects.toMatchObject({ status: 500 });
+  });
+
+  it('bumpCaptureAttempts is what feeds the key (unit)', async () => {
+    const { db, rows } = fakePendingDb();
+    rows.push({ payment_hash: 'h', capture_attempts: 0 });
+    await bumpCaptureAttempts(db, 'h');
+    expect(rows[0].capture_attempts).toBe(1);
+  });
+});
+
+describe('PayPal webhook: forged posts cost no API quota, authentic-but-unconfirmed ones retry (B1-style)', () => {
+  const evt = (type: string) =>
+    JSON.stringify({
+      id: 'E',
+      event_type: type,
+      // For ORDER.APPROVED the resource IS the order; for a capture it points at the order.
+      resource:
+        type === 'CHECKOUT.ORDER.APPROVED'
+          ? { id: ORDER_ID }
+          : { id: 'CAP1', supplementary_data: { related_ids: { order_id: ORDER_ID } } },
+    });
+
+  it('rejects non-JSON and non-event bodies before calling verify-webhook-signature', async () => {
+    const { api, provider } = setup({ status: 'APPROVED' });
+    await expect(provider.verifyWebhook('not json', webhookHeaders())).rejects.toThrow();
+    await expect(provider.verifyWebhook('[1,2]', webhookHeaders())).rejects.toThrow();
+    await expect(provider.verifyWebhook('{"no":"type"}', webhookHeaders())).rejects.toThrow();
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it('does not spend a verify call on an event type we would ignore anyway', async () => {
+    const { api, provider } = setup({ status: 'APPROVED' });
+    expect((await provider.verifyWebhook(evt('PAYMENT.SALE.COMPLETED'), webhookHeaders())).type).toBe('paypal.ignored');
+    expect(api.calls).toHaveLength(0);
+  });
+
+  it('spends exactly one verify call on an actionable event', async () => {
+    const { api, provider } = setup({ status: 'APPROVED' });
+    await provider.createCheckout(params());
+    api.calls.length = 0;
+    await provider.verifyWebhook(evt('PAYMENT.CAPTURE.COMPLETED'), webhookHeaders());
+    expect(api.calls.filter((c) => c.url.endsWith('/verify-webhook-signature'))).toHaveLength(1);
+  });
+
+  it('asks for a retry when PayPal cannot be asked, or the order is not paid', async () => {
+    const unpaid = setup({ status: 'PAYER_ACTION_REQUIRED' });
+    await unpaid.provider.createCheckout(params());
+    const r1 = await unpaid.provider.verifyWebhook(evt('PAYMENT.CAPTURE.COMPLETED'), webhookHeaders());
+    expect(r1.retry).toBe(true);
+
+    const boom = setup({ status: 'APPROVED', captureFail: { status: 500, issue: 'X' } });
+    await boom.provider.createCheckout(params());
+    const r2 = await boom.provider.verifyWebhook(evt('CHECKOUT.ORDER.APPROVED'), webhookHeaders());
+    expect(r2.retry).toBe(true);
+  });
+
+  it('acknowledges unknown orders, mismatches and declines', async () => {
+    const { provider } = setup({ status: 'APPROVED' });
+    const unknown = await provider.verifyWebhook(
+      JSON.stringify({ id: 'E', event_type: 'PAYMENT.CAPTURE.COMPLETED', resource: { supplementary_data: { related_ids: { order_id: 'NOPE12345' } } } }),
+      webhookHeaders(),
+    );
+    expect(unknown.retry).toBeUndefined();
+
+    const mm = setup({ status: 'APPROVED', amount: '1.00' });
+    await mm.provider.createCheckout(params());
+    const r = await mm.provider.verifyWebhook(evt('PAYMENT.CAPTURE.COMPLETED'), webhookHeaders());
+    expect(r.type).toBe('paypal.mismatch');
+    expect(r.retry).toBeUndefined();
+
+    const dc = setup({ status: 'APPROVED', captureFail: { status: 422, issue: 'INSTRUMENT_DECLINED' } });
+    await dc.provider.createCheckout(params());
+    const d = await dc.provider.verifyWebhook(evt('CHECKOUT.ORDER.APPROVED'), webhookHeaders());
+    expect(d.type).toBe('paypal.declined');
+    expect(d.retry).toBeUndefined();
+  });
+});
+
+describe('PayPal misc hardening', () => {
+  it('CNY is not offered (PayPal takes it only for China in-country accounts)', async () => {
+    const { PAYPAL_CURRENCIES } = await import('./money');
+    expect(PAYPAL_CURRENCIES.has('CNY')).toBe(false);
+    expect(PAYPAL_CURRENCIES.has('USD')).toBe(true);
+  });
+
+  it('refuses an order whose approve link is off PayPal (fails closed, no pending row)', async () => {
+    const api = stubFetch((c) =>
+      c.url.endsWith('/v1/oauth2/token')
+        ? json({ access_token: 't', expires_in: 100 })
+        : json({ id: ORDER_ID, links: [{ rel: 'payer-action', href: 'https://evil.example/pay' }] }),
+    );
+    const { db, rows } = fakePendingDb();
+    const client = createPayPalClient({ clientId: `cid-${++clientCounter}`, clientSecret: 's', mode: 'sandbox' }, api.fetch);
+    const provider = createPayPalProvider(db, client, { webhookId: 'W', brandName: 'S' });
+    await expect(provider.createCheckout(params())).rejects.toThrow(/malformed/);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('drains the body of a failed token request', async () => {
+    let cancelled = false;
+    const body = new ReadableStream({ cancel: () => void (cancelled = true), pull: (c) => c.enqueue(new Uint8Array([1])) });
+    const fetchImpl = (async () => new Response(body, { status: 401 })) as typeof fetch;
+    await expect(
+      createPayPalClient({ clientId: 'id-drain', clientSecret: 's', mode: 'sandbox' }, fetchImpl).testAuth(),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(cancelled).toBe(true);
+  });
+});
+
+function webhookHeaders() {
+  return new Headers({
+    'paypal-auth-algo': 'SHA256withRSA',
+    'paypal-cert-url': 'https://api.sandbox.paypal.com/v1/notifications/certs/CERT-1',
+    'paypal-transmission-id': 'tid',
+    'paypal-transmission-sig': 'sig',
+    'paypal-transmission-time': '2026-01-01T00:00:00Z',
+  });
+}

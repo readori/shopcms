@@ -235,7 +235,9 @@ describe('evaluateTransaction', () => {
 
 describe('interpretWechatProbe', () => {
   it('accepts an authenticated "order does not exist"', () => {
-    expect(interpretWechatProbe(404, { code: 'ORDER_NOT_EXIST' }).ok).toBe(true);
+    expect(interpretWechatProbe(404, { code: 'ORDER_NOT_EXIST' }, true).ok).toBe(true);
+    // ...but the same reply with a signature that does not verify is a key / key-id problem.
+    expect(interpretWechatProbe(404, { code: 'ORDER_NOT_EXIST' }, false)).toMatchObject({ ok: false });
   });
   it('flags signature, merchant and unknown failures', () => {
     expect(interpretWechatProbe(401, { code: 'SIGN_ERROR' })).toMatchObject({

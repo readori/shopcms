@@ -13,7 +13,6 @@ import { parseNotifyBody } from './alipay/sign';
 import type { AlipayClient } from './alipay/client';
 import {
   checkoutTotals,
-  expiryIso,
   orderLabel,
   pendingFromParams,
 } from './redirectRails';
@@ -42,6 +41,7 @@ export function createAlipayProvider(
       );
       return { type: 'alipay.mismatch' };
     }
+    if (verdict.status === 'error') return { type: 'alipay.error' };
     if (verdict.status !== 'paid') return { type: 'alipay.unpaid' };
     return {
       type: 'alipay.paid',
@@ -54,14 +54,19 @@ export function createAlipayProvider(
     async createCheckout(params: CreateCheckoutParams): Promise<CheckoutResult> {
       const t = checkoutTotals(params);
       if (t.currency !== 'CNY') throw new Error('Alipay direct only supports CNY.');
+      // One absolute deadline, used for Alipay's `time_expire` AND the pending row, so
+      // the buyer cannot pay after the stock hold has lapsed.
+      const expiresAt = new Date(Date.now() + ALIPAY_CHECKOUT_TTL_SECONDS * 1000);
       const url = await client.buildPayUrl({
         outTradeNo: t.publicId,
         amountMinor: t.totalCents,
         subject: orderLabel(opts.storeName, t.publicId),
         mobile: isMobileUserAgent(params.userAgent),
-        timeoutMinutes: ALIPAY_CHECKOUT_TTL_SECONDS / 60,
+        expireAt: expiresAt,
         notifyUrl: `${t.origin}/api/webhook/alipay`,
-        // Display only: the page this lands on waits for the notification-driven order.
+        // The order page. It re-queries Alipay on load (throttled) and settles through the
+        // same idempotent path as the notify, so the buyer is confirmed even if the notify
+        // is late; nothing in the return query string is trusted.
         returnUrl: params.successUrl,
         quitUrl: params.cancelUrl,
       });
@@ -70,7 +75,7 @@ export function createAlipayProvider(
         pendingFromParams(params, t, {
           paymentHash: t.publicId,
           backend: 'alipay',
-          expiresAt: expiryIso(ALIPAY_CHECKOUT_TTL_SECONDS),
+          expiresAt: expiresAt.toISOString(),
         }),
       );
       return { url };
@@ -86,7 +91,21 @@ export function createAlipayProvider(
       if (params.trade_status !== 'TRADE_SUCCESS' && params.trade_status !== 'TRADE_FINISHED') {
         return { type: 'alipay.ignored' };
       }
-      return confirmPayment(outTradeNo);
+      let confirmed: WebhookResult;
+      try {
+        confirmed = await confirmPayment(outTradeNo);
+      } catch {
+        // The notify is authentic and says paid, but we could not ask Alipay (outage,
+        // timeout, unverifiable reply). Never acknowledge: Alipay would stop retrying.
+        return { type: 'alipay.retry', retry: true };
+      }
+      // paid / mismatch (logged) / unknown (no pending row) are final answers. Anything
+      // else (unpaid, trade not found yet, query error) contradicts a FINAL notify:
+      // ask for a redelivery instead of acknowledging.
+      if (confirmed.order || confirmed.type === 'alipay.mismatch' || confirmed.type === 'alipay.unknown') {
+        return confirmed;
+      }
+      return { ...confirmed, retry: true };
     },
 
     confirmPayment,

@@ -44,7 +44,10 @@ export function createPayPalClient(cfg: PayPalConfig, fetchImpl: typeof fetch = 
       body: 'grant_type=client_credentials',
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) throw new PayPalHttpError(res.status, null, `PayPal authentication failed (${res.status})`);
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new PayPalHttpError(res.status, null, `PayPal authentication failed (${res.status})`);
+    }
     const j = (await res.json()) as { access_token?: string; expires_in?: number };
     if (!j.access_token) throw new PayPalHttpError(res.status, null, 'PayPal returned no access token');
     tokenCache.set(cacheKey, {

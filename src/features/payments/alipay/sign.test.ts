@@ -59,7 +59,7 @@ describe('request building and signing', () => {
         totalAmount: '12.30',
         subject: 'My Shop order',
         mobile: false,
-        timeoutMinutes: 30,
+        expireAt: new Date('2026-01-03T04:00:00Z'),
       }),
     });
     expect(params.method).toBe('alipay.trade.page.pay');
@@ -67,7 +67,10 @@ describe('request building and signing', () => {
       out_trade_no: 'ord_abcdefghjk',
       total_amount: '12.30',
       product_code: 'FAST_INSTANT_TRADE_PAY',
-      timeout_express: '30m',
+      time_expire: '2026-01-03 12:00:00', // Beijing time, absolute
+    });
+    expect(JSON.parse(params.biz_content)).not.toHaveProperty('timeout_express');
+    expect(JSON.parse(params.biz_content)).toMatchObject({
     });
     const signed = await signGatewayParams(key, params);
     const url = new URL(buildGatewayUrl(ALIPAY_GATEWAYS.sandbox, signed));
@@ -84,7 +87,7 @@ describe('request building and signing', () => {
       totalAmount: '1.00',
       subject: 's',
       mobile: true,
-      timeoutMinutes: 30,
+      expireAt: new Date('2026-01-03T04:00:00Z'),
       quitUrl: 'https://shop.example/cart',
     });
     expect(biz).toMatchObject({ product_code: 'QUICK_WAP_WAY', quit_url: 'https://shop.example/cart' });

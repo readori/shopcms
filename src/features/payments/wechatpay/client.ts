@@ -38,6 +38,28 @@ const TIMEOUT_MS = 10_000;
 export interface WechatApiResult {
   status: number;
   json: Record<string, unknown> | null;
+  /**
+   * The reply carried a `Wechatpay-Signature` that verifies, over the exact response
+   * bytes, against the configured WeChat Pay public key (and its key id). Nothing in an
+   * unverified reply — a code_url, a SUCCESS state, a refund status — may be trusted.
+   */
+  verified: boolean;
+}
+
+/** `weixin://` is the only scheme a Native `code_url` may have (it is rendered as a QR code). */
+export function isWeixinCodeUrl(u: unknown): u is string {
+  return typeof u === 'string' && u.startsWith('weixin://') && u.length < 2048;
+}
+
+/** The H5 jump must stay on WeChat's own https host — it is a redirect target for the buyer. */
+export function isWeixinH5Url(u: unknown): u is string {
+  if (typeof u !== 'string') return false;
+  try {
+    const url = new URL(u);
+    return url.protocol === 'https:' && url.hostname === 'wx.tenpay.com' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
 
 export function createWechatPayClient(cfg: WechatPayConfig, fetchImpl: typeof fetch = fetch) {
@@ -82,7 +104,27 @@ export function createWechatPayClient(cfg: WechatPayConfig, fetchImpl: typeof fe
     } catch {
       json = null;
     }
-    return { status: res.status, json };
+    // Same signature scheme as notifications: sign(timestamp\nnonce\nbody\n) with the
+    // WeChat Pay platform key, `Wechatpay-Serial` = that key's id, timestamp within ±5 min.
+    let verified = false;
+    try {
+      const { pub } = await getKeys();
+      verified = await verifyNotify(
+        pub,
+        cfg.platformPublicKeyId,
+        readNotifyHeaders(res.headers),
+        text,
+        Math.floor(Date.now() / 1000),
+      );
+    } catch {
+      verified = false;
+    }
+    return { status: res.status, json, verified };
+  }
+
+  /** The reply must be authentic before anything in it is believed. */
+  function requireVerified(r: WechatApiResult, what: string): void {
+    if (!r.verified) throw new Error(`WeChat Pay ${what}: response signature could not be verified`);
   }
 
   const queryPath = (outTradeNo: string) =>
@@ -100,6 +142,8 @@ export function createWechatPayClient(cfg: WechatPayConfig, fetchImpl: typeof fe
       if (r.status !== 200 || typeof url !== 'string') {
         throw new Error(`WeChat Pay native order failed (${wechatErrorCode(r)})`);
       }
+      requireVerified(r, 'native order');
+      if (!isWeixinCodeUrl(url)) throw new Error('WeChat Pay native order returned an unexpected code_url');
       return url;
     },
 
@@ -116,6 +160,8 @@ export function createWechatPayClient(cfg: WechatPayConfig, fetchImpl: typeof fe
       if (r.status !== 200 || typeof url !== 'string') {
         throw new Error(`WeChat Pay H5 order failed (${wechatErrorCode(r)})`);
       }
+      requireVerified(r, 'H5 order');
+      if (!isWeixinH5Url(url)) throw new Error('WeChat Pay H5 order returned an unexpected h5_url');
       return url;
     },
 
@@ -130,6 +176,7 @@ export function createWechatPayClient(cfg: WechatPayConfig, fetchImpl: typeof fe
       if (r.status !== 200 || !r.json) {
         throw new Error(`WeChat Pay query failed (${wechatErrorCode(r)})`);
       }
+      requireVerified(r, 'query');
       return evaluateTransaction(r.json, {
         outTradeNo,
         amountFen,
@@ -138,7 +185,10 @@ export function createWechatPayClient(cfg: WechatPayConfig, fetchImpl: typeof fe
       });
     },
 
-    /** Full refund. `outRefundNo` makes a retry idempotent on WeChat's side. */
+    /**
+     * Full refund. `outRefundNo` makes a retry idempotent on WeChat's side. Only
+     * SUCCESS and PROCESSING count as accepted; CLOSED / ABNORMAL mean no money moved.
+     */
     async refund(input: {
       outTradeNo: string;
       outRefundNo: string;
@@ -152,6 +202,11 @@ export function createWechatPayClient(cfg: WechatPayConfig, fetchImpl: typeof fe
         amount: { refund: input.refundFen, total: input.totalFen, currency: 'CNY' },
       });
       if (r.status !== 200) throw new Error(`WeChat Pay refund rejected (${wechatErrorCode(r)})`);
+      requireVerified(r, 'refund');
+      const state = r.json?.status;
+      if (state !== 'SUCCESS' && state !== 'PROCESSING') {
+        throw new Error(`WeChat Pay refund was not accepted (${typeof state === 'string' ? state : 'unknown'})`);
+      }
     },
 
     /**

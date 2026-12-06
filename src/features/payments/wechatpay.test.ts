@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createWechatPayProvider } from './wechatpay';
 import { createWechatPayClient } from './wechatpay/client';
-import { notifySigningMessage } from './wechatpay/sign';
+import { interpretWechatProbe, notifySigningMessage } from './wechatpay/sign';
 import { generateTestKeyPair, referenceEncryptGcm, referenceSign, referenceVerify, type TestKeyPair } from './crypto/testing';
 import { fakePendingDb, json, stubFetch, type RecordedCall } from './testDb';
 import type { CreateCheckoutParams } from './provider';
@@ -46,8 +46,37 @@ const transaction = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function setup(opts: { h5?: boolean; txn?: Record<string, unknown> | (() => Record<string, unknown>) } = {}) {
-  const api = stubFetch(async (c: RecordedCall) => {
+/** WeChat signs every API reply: sign(timestamp\nnonce\nbody\n) with the platform key. */
+async function signReply(res: Response, signer: CryptoKey = platform.privateKey, serial = KEY_ID): Promise<Response> {
+  const text = await res.text();
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = await referenceSign(signer, notifySigningMessage(ts, 'REPLYNONCE', text));
+  return new Response(text, {
+    status: res.status,
+    headers: {
+      'content-type': 'application/json',
+      'Wechatpay-Signature': sig,
+      'Wechatpay-Timestamp': ts,
+      'Wechatpay-Nonce': 'REPLYNONCE',
+      'Wechatpay-Serial': serial,
+    },
+  });
+}
+
+type Reply = 'signed' | 'unsigned' | 'forged' | 'wrong-serial';
+
+function setup(
+  opts: {
+    h5?: boolean;
+    txn?: Record<string, unknown> | (() => Record<string, unknown>);
+    reply?: Reply;
+    queryFails?: boolean;
+    codeUrl?: string;
+    h5Url?: string;
+    refundStatus?: string;
+  } = {},
+) {
+  const raw = async (c: RecordedCall): Promise<Response> => {
     // The API checks the merchant's request signature (WECHATPAY2-SHA256-RSA2048).
     const m = /nonce_str="([^"]+)",signature="([^"]+)",timestamp="(\d+)",serial_no="([^"]+)"/.exec(
       c.headers.authorization ?? '',
@@ -57,16 +86,31 @@ function setup(opts: { h5?: boolean; txn?: Record<string, unknown> | (() => Reco
     if (!m || !(await referenceVerify(merchant.publicKey, message, m[2]))) {
       return json({ code: 'SIGN_ERROR', message: 'bad signature' }, 401);
     }
-    if (path.startsWith('/v3/pay/transactions/native')) return json({ code_url: 'weixin://wxpay/bizpayurl?pr=abc123' });
+    if (path.startsWith('/v3/pay/transactions/native')) return json({ code_url: opts.codeUrl ?? 'weixin://wxpay/bizpayurl?pr=abc123' });
     if (path.startsWith('/v3/pay/transactions/h5')) {
-      return json({ h5_url: 'https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1&package=2' });
+      return json({ h5_url: opts.h5Url ?? 'https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=wx1&package=2' });
     }
     if (path.startsWith('/v3/pay/transactions/out-trade-no/')) {
-      if (path.includes('probe')) return json({ code: 'ORDER_NOT_EXIST' }, 404);
+      if (path.includes('probe') || opts.queryFails) return json({ code: 'ORDER_NOT_EXIST' }, 404);
       return json(typeof opts.txn === 'function' ? opts.txn() : (opts.txn ?? transaction()));
     }
-    if (path === '/v3/refund/domestic/refunds') return json({ status: 'PROCESSING' });
+    if (path === '/v3/refund/domestic/refunds') return json({ status: opts.refundStatus ?? 'PROCESSING' });
     return json({ code: 'NOT_FOUND' }, 404);
+  };
+  const api = stubFetch(async (c) => {
+    // The SIGN_ERROR reply to a bad request signature is itself unsigned in this stub only
+    // when `reply` says so; everything else is signed like the real API.
+    const res = await raw(c);
+    switch (opts.reply ?? 'signed') {
+      case 'unsigned':
+        return res;
+      case 'forged':
+        return signReply(res, merchant.privateKey);
+      case 'wrong-serial':
+        return signReply(res, platform.privateKey, 'PUB_KEY_ID_OTHER');
+      default:
+        return signReply(res);
+    }
   });
   const { db, rows } = fakePendingDb();
   const client = createWechatPayClient(
@@ -263,6 +307,7 @@ describe('WeChat Pay refund and connection probe', () => {
     const r = await client.queryRaw('probe123');
     expect(r.status).toBe(404);
     expect(r.json?.code).toBe('ORDER_NOT_EXIST');
+    expect(r.verified).toBe(true);
   });
 
   it('every request carries a timeout signal', async () => {
@@ -285,5 +330,117 @@ describe('WeChat Pay refund and connection probe', () => {
     );
     await client.queryRaw('probe1');
     expect(signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+describe('WeChat Pay API replies are signature-verified (S4)', () => {
+  const unverifiable: Reply[] = ['unsigned', 'forged', 'wrong-serial'];
+
+  it.each(unverifiable)('a query reply that is %s is never believed', async (reply) => {
+    const s = setup({ reply });
+    s.rows.push({
+      public_id: TRADE, payment_hash: TRADE, backend: 'wechatpay', amount_total_cents: 3800,
+      currency: 'CNY', status: 'pending', items: '[]', shipping_cents: 800,
+    });
+    await expect(s.provider.confirmPayment!(TRADE)).rejects.toThrow(/signature/);
+  });
+
+  it.each(unverifiable)('a Native order reply that is %s is refused (no QR, no pending row)', async (reply) => {
+    const { provider, rows } = setup({ reply });
+    await expect(provider.createCheckout(params())).rejects.toThrow(/signature/);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('a refund reply that is not verifiable is not recorded as accepted', async () => {
+    const s = setup({ reply: 'forged' });
+    await expect(s.provider.refund!(TRADE)).rejects.toThrow(/signature/);
+  });
+
+  it('the probe reports an unverifiable ORDER_NOT_EXIST as a public-key / key-id problem', async () => {
+    const good = await setup().client.queryRaw('probe1');
+    expect(interpretWechatProbe(good.status, good.json, good.verified).ok).toBe(true);
+    for (const reply of unverifiable) {
+      const r = await setup({ reply }).client.queryRaw('probe1');
+      expect(r.verified).toBe(false);
+      expect(interpretWechatProbe(r.status, r.json, r.verified)).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('public key'),
+      });
+    }
+  });
+});
+
+describe('WeChat Pay provider URLs fail closed', () => {
+  it('refuses a code_url that is not weixin://', async () => {
+    const { provider, rows } = setup({ codeUrl: 'https://evil.example/qr' });
+    await expect(provider.createCheckout(params())).rejects.toThrow(/code_url/);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('refuses an h5_url off https://wx.tenpay.com', async () => {
+    const mobile = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148';
+    for (const h5Url of [
+      'https://wx.tenpay.com.evil.example/x',
+      'http://wx.tenpay.com/x',
+      'https://evil.example/wx.tenpay.com',
+    ]) {
+      const { provider, rows } = setup({ h5: true, h5Url });
+      await expect(
+        provider.createCheckout(params({ userAgent: mobile, clientIp: '203.0.113.9' })),
+      ).rejects.toThrow(/h5_url/);
+      expect(rows).toHaveLength(0);
+    }
+  });
+});
+
+describe('WeChat Pay refund status', () => {
+  it.each(['SUCCESS', 'PROCESSING'])('accepts %s', async (refundStatus) => {
+    await expect(setup({ refundStatus }).provider.refund!(TRADE)).resolves.toBeUndefined();
+  });
+  it.each(['ABNORMAL', 'CLOSED', ''])('does not treat %j as refunded', async (refundStatus) => {
+    await expect(setup({ refundStatus }).provider.refund!(TRADE)).rejects.toThrow(/not accepted/);
+  });
+});
+
+describe('WeChat Pay notify: retry vs acknowledge (B1)', () => {
+  async function pendingSetup(txn: () => Record<string, unknown>) {
+    const s = setup({ txn });
+    await s.provider.createCheckout(params());
+    return s;
+  }
+
+  it('asks for a retry when the query says NOTPAY for a TRANSACTION.SUCCESS notice', async () => {
+    const { provider } = await pendingSetup(() => transaction({ trade_state: 'NOTPAY' }));
+    const n = await notification(transaction());
+    const r = await provider.verifyWebhook(n.body, n.headers);
+    expect(r.retry).toBe(true);
+    expect(r.order).toBeUndefined();
+  });
+
+  it('asks for a retry when the query itself fails (ORDER_NOT_EXIST / outage)', async () => {
+    const s = setup({ queryFails: true });
+    await s.provider.createCheckout(params());
+    const n = await notification(transaction());
+    const r = await s.provider.verifyWebhook(n.body, n.headers);
+    expect(r.retry).toBe(true);
+    expect(r.order).toBeUndefined();
+  });
+
+  it('acknowledges a paid result, an amount mismatch and an unknown order (no retry)', async () => {
+    const paid = await pendingSetup(() => transaction());
+    const n = await notification(transaction());
+    const rPaid = await paid.provider.verifyWebhook(n.body, n.headers);
+    expect(rPaid.order).toBeTruthy();
+    expect(rPaid.retry).toBeUndefined();
+
+    const mismatch = await pendingSetup(() => transaction({ amount: { total: 1, currency: 'CNY' } }));
+    const rMismatch = await mismatch.provider.verifyWebhook(n.body, n.headers);
+    expect(rMismatch.type).toBe('wechatpay.mismatch');
+    expect(rMismatch.retry).toBeUndefined();
+
+    const unknown = setup();
+    const rUnknown = await unknown.provider.verifyWebhook(n.body, n.headers);
+    expect(rUnknown.type).toBe('wechatpay.unknown');
+    expect(rUnknown.retry).toBeUndefined();
   });
 });

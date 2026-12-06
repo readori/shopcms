@@ -112,6 +112,10 @@ export const en = {
   'pay.paypal.label': 'PayPal',
   'pay.paypal.hint': 'Pay with your PayPal account or a card',
   'pay.paypal.setup': 'Set up PayPal',
+  'pay.paypal.expired':
+    'The payment window expired, so nothing was charged. Please place your order again.',
+  'pay.paypal.declined':
+    'PayPal declined that payment, so nothing was charged. Please try again or use another method.',
   'pay.paypal.notCompleted':
     'The PayPal payment was not completed, so nothing was charged. Please try again.',
   'pay.alipay.label': 'Alipay',
@@ -174,6 +178,8 @@ export const en = {
   'checkout.err.soldOut': 'Some inventory just sold out — please review your cart.',
   'checkout.err.lightningDown':
     'Lightning is temporarily unavailable. Please try again in a moment, or choose another payment method.',
+  'checkout.err.methodUnavailable':
+    'That payment method is not available right now. Please choose another one.',
   'checkout.err.methodDown':
     'That payment method is temporarily unavailable. Please try again in a moment, or choose another.',
 
@@ -301,6 +307,10 @@ export const en = {
   'order.refunded': 'Refunded {amount}.',
   'order.refundedPartial': 'Refunded {amount} — {remaining} still paid.',
   'order.continue': 'Continue shopping',
+  'order.stillConfirmingTitle': 'Still confirming your payment',
+  'order.stillConfirmingBody':
+    'We have not heard back from the payment provider yet. If you paid, your order will be recorded shortly and we will email you the confirmation. You can also check again below.',
+  'order.checkAgain': 'Check again',
   'order.confirmingBody':
     "Your payment went through and we're recording your order. This page refreshes automatically — it usually takes just a few seconds.",
 

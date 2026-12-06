@@ -107,6 +107,8 @@ export const zh: Record<MessageKey, string> = {
   'pay.paypal.label': 'PayPal',
   'pay.paypal.hint': '使用 PayPal 账户或银行卡付款',
   'pay.paypal.setup': '设置 PayPal',
+  'pay.paypal.expired': '付款窗口已过期，没有扣款。请重新下单。',
+  'pay.paypal.declined': 'PayPal 拒绝了这笔付款，没有扣款。请重试或选择其他支付方式。',
   'pay.paypal.notCompleted': 'PayPal 付款没有完成，没有扣款。请重试。',
   'pay.alipay.label': '支付宝',
   'pay.alipay.hint': '使用支付宝付款',
@@ -163,6 +165,7 @@ export const zh: Record<MessageKey, string> = {
   'checkout.err.chooseShipping': '请选择一种配送方式。',
   'checkout.err.soldOut': '部分商品刚刚售罄，请先检查购物车。',
   'checkout.err.lightningDown': '闪电网络支付暂时不可用，请稍后再试，或选择其他支付方式。',
+  'checkout.err.methodUnavailable': '该支付方式暂不可用，请选择其他方式。',
   'checkout.err.methodDown': '该支付方式暂时不可用，请稍后再试，或选择其他方式。',
 
   'setup.title': '设置支付',
@@ -278,6 +281,10 @@ export const zh: Record<MessageKey, string> = {
   'order.refunded': '已退款 {amount}。',
   'order.refundedPartial': '已退款 {amount}，其余 {remaining} 仍为已支付。',
   'order.continue': '继续逛逛',
+  'order.stillConfirmingTitle': '仍在确认付款',
+  'order.stillConfirmingBody':
+    '我们暂时还没收到支付方的确认。如果你已付款，订单很快会被记录，我们会邮件通知你。你也可以点击下方再次检查。',
+  'order.checkAgain': '再检查一次',
   'order.confirmingBody': '你的付款已成功，我们正在记录订单。页面会自动刷新，通常只需几秒钟。',
 
   'account.title': '我的账户',

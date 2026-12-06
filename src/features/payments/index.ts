@@ -12,7 +12,8 @@ import { createAlipayProvider } from './alipay';
 import { createWechatPayProvider } from './wechatpay';
 import { loadPayPal, loadAlipay, loadWechatPay } from './clients';
 import { methodAvailability, type MethodAvailability } from './availability';
-import { ALL_METHODS, withDemoPolicy, type PaymentMethod } from './methods';
+import { ALL_METHODS, type PaymentMethod } from './methods';
+import { computeEnabledMethods, isMethodEnabled as isMethodEnabled_ } from './enabled';
 import { getConfig } from '../../config';
 import { getSecret, vaultReady } from '../secrets/store';
 
@@ -90,15 +91,16 @@ export function enabledMethods(
   settings: StoreSettings,
   vault = vaultReady(),
 ): PaymentMethod[] {
-  const off = new Set(settings.disabledPaymentMethods);
-  const def = defaultMethod(settings);
-  const orderedReal =
-    def === 'demo' ? ALL_METHODS : [def, ...ALL_METHODS.filter((m) => m !== def)];
-  const real = orderedReal
-    .filter((m): m is Exclude<PaymentMethod, 'demo'> => m !== 'demo')
-    .filter((m) => isMethodAvailable(m, settings, vault))
-    .filter((m) => !off.has(m));
-  return withDemoPolicy(def, real, off);
+  return computeEnabledMethods(settings, vault, getConfig().currency);
+}
+
+/** Whether a buyer may pay with `method` now (configured, not disabled, demo policy). */
+export function isMethodEnabled(
+  method: PaymentMethod,
+  settings: StoreSettings | undefined | null,
+  vault = vaultReady(),
+): boolean {
+  return isMethodEnabled_(method, settings, vault, getConfig().currency);
 }
 
 /**

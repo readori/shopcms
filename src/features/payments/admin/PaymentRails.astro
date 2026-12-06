@@ -98,10 +98,17 @@ const direct = (mode: string | null) => mode === 'direct';
     <label class={`${label} w-fit`}>
       Mode
       <select name="alipay_mode" class="w-64 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none">
-        <option value="stripe" selected={settings.alipayMode === 'stripe' || settings.alipayMode == null}>Through Stripe (uses your Stripe keys)</option>
+        <option value="" selected={settings.alipayMode == null}>Not enabled — choose a mode to turn Alipay on</option>
+        <option value="stripe" selected={settings.alipayMode === 'stripe'}>Through Stripe (uses your Stripe keys)</option>
         <option value="direct" selected={direct(settings.alipayMode)}>Direct — Alipay Open Platform (CNY store only)</option>
       </select>
     </label>
+    <p class="text-xs text-amber-700">
+      Changing the mode affects payments in flight and refunds. Notifications are only accepted for the CURRENT
+      mode, and refunds go through the current mode too, so a payment started (or an order paid) in the other mode
+      cannot be confirmed or refunded from here after you switch. Switch when nothing is mid-payment, and refund
+      older orders in the provider's own dashboard.
+    </p>
     <div class="space-y-3 rounded-md border border-gray-100 bg-gray-50 p-3">
       <p class="text-xs text-gray-500">
         Direct mode only. Desktop buyers use page pay, mobile buyers wap pay; RSA2 signing.
@@ -151,10 +158,17 @@ const direct = (mode: string | null) => mode === 'direct';
     <label class={`${label} w-fit`}>
       Mode
       <select name="wechatpay_mode" class="w-64 rounded-md border border-gray-300 px-3 py-2 text-sm normal-case tracking-normal text-gray-900 focus:border-brand focus:outline-none">
-        <option value="stripe" selected={settings.wechatpayMode === 'stripe' || settings.wechatpayMode == null}>Through Stripe (uses your Stripe keys)</option>
+        <option value="" selected={settings.wechatpayMode == null}>Not enabled — choose a mode to turn WeChat Pay on</option>
+        <option value="stripe" selected={settings.wechatpayMode === 'stripe'}>Through Stripe (uses your Stripe keys)</option>
         <option value="direct" selected={direct(settings.wechatpayMode)}>Direct — WeChat Pay APIv3 (CNY store only)</option>
       </select>
     </label>
+    <p class="text-xs text-amber-700">
+      Changing the mode affects payments in flight and refunds. Notifications are only accepted for the CURRENT
+      mode, and refunds go through the current mode too, so a payment started (or an order paid) in the other mode
+      cannot be confirmed or refunded from here after you switch. Switch when nothing is mid-payment, and refund
+      older orders in the provider's own dashboard.
+    </p>
     <div class="space-y-3 rounded-md border border-gray-100 bg-gray-50 p-3">
       <p class="text-xs text-gray-500">
         Direct mode only. Desktop buyers scan a QR code; mobile browsers are sent to WeChat when H5 payment is

@@ -6,9 +6,16 @@ import type {
   WebhookResult,
 } from './provider';
 import { PAYPAL_CHECKOUT_TTL_SECONDS } from './provider';
-import { createPendingPayment, getPendingByHash, pendingToPaidOrder } from './lightning/pending';
+import {
+  bumpCaptureAttempts,
+  createPendingPayment,
+  getPendingByHash,
+  pendingExpired,
+  pendingToPaidOrder,
+} from './lightning/pending';
 import {
   ACTIONABLE_EVENTS,
+  CAPTURE_DECLINE_ISSUES,
   approvalUrl,
   buildCreateOrderBody,
   buildVerifyWebhookBody,
@@ -17,7 +24,7 @@ import {
   parseEvent,
   readWebhookHeaders,
 } from './paypal/api';
-import type { PayPalClient } from './paypal/client';
+import { PayPalHttpError, type PayPalClient } from './paypal/client';
 import {
   checkoutTotals,
   expiryIso,
@@ -49,9 +56,32 @@ export function createPayPalProvider(
     let order = await client.getOrder(orderId);
     let verdict = evaluateOrder(order, expected);
     if (verdict.status === 'needs_capture') {
-      // The request id makes a racing second capture (return page + webhook) return
-      // the first one's result instead of failing or charging twice.
-      order = await client.captureOrder(orderId, `capture-${pending.public_id}`);
+      // Never take money after the hold is over: the stock reservation has lapsed (or is
+      // about to), and the buyer was told the window closed. The PayPal order is simply
+      // left to lapse — nothing was charged. (An order ALREADY captured is still
+      // recorded below: that money moved, so the sale must exist.)
+      if (pendingExpired(pending)) return { type: 'paypal.expired' };
+      try {
+        // The request id makes a racing second capture (return page + webhook) return the
+        // first one's result instead of failing or charging twice. After a DECLINE the
+        // attempt counter changes it: PayPal may replay a stored decline for a reused id,
+        // which would make "try another card" fail forever. TODO(sandbox): confirm whether
+        // PayPal replays declines for a reused PayPal-Request-Id; the suffix is the safe default.
+        const attempt = pending.capture_attempts ?? 0;
+        order = await client.captureOrder(
+          orderId,
+          attempt > 0 ? `capture-${pending.public_id}-${attempt}` : `capture-${pending.public_id}`,
+        );
+      } catch (err) {
+        if (err instanceof PayPalHttpError && err.status === 422) {
+          if (err.issue && CAPTURE_DECLINE_ISSUES.has(err.issue)) {
+            await bumpCaptureAttempts(db, orderId);
+            return { type: 'paypal.declined' };
+          }
+          if (err.issue === 'ORDER_NOT_APPROVED') return { type: 'paypal.unpaid' };
+        }
+        throw err;
+      }
       verdict = evaluateOrder(order, expected);
     }
     if (verdict.status === 'mismatch') {
@@ -101,6 +131,8 @@ export function createPayPalProvider(
           paymentHash: order.id,
           backend: 'paypal',
           expiresAt: expiryIso(PAYPAL_CHECKOUT_TTL_SECONDS),
+          // Kept so a declined capture can send the buyer back to approve again.
+          payUrl: approve,
         }),
       );
       return { url: approve };
@@ -108,18 +140,36 @@ export function createPayPalProvider(
 
     async verifyWebhook(payload: string, headers: Headers): Promise<WebhookResult> {
       if (!opts.webhookId) throw new Error('PayPal webhook ID is not configured.');
+      // Cheap local checks BEFORE spending a verify-webhook-signature API call (a rate-
+      // limited, metered request): a forged or irrelevant post must not cost us quota.
+      const event = parseEvent(payload);
+      if (!event || typeof event.event_type !== 'string') {
+        throw new Error('PayPal webhook body is not an event.');
+      }
+      if (!ACTIONABLE_EVENTS.has(event.event_type)) return { type: 'paypal.ignored' };
       const verifyBody = buildVerifyWebhookBody(payload, opts.webhookId, readWebhookHeaders(headers));
       if (!verifyBody || !(await client.verifyWebhookSignature(verifyBody))) {
         throw new Error('PayPal webhook signature is not valid.');
       }
-      const event = parseEvent(payload);
-      if (!event?.event_type || !ACTIONABLE_EVENTS.has(event.event_type)) {
-        return { type: 'paypal.ignored' };
-      }
       // Authentic, but still only a nudge: PayPal is asked again for the truth.
       const orderId = eventOrderId(event);
       if (!orderId) return { type: 'paypal.unknown' };
-      return confirmPayment(orderId);
+      let confirmed: WebhookResult;
+      try {
+        confirmed = await confirmPayment(orderId);
+      } catch {
+        // Authentic event, but we could not ask PayPal (or the capture failed in transit).
+        return { type: 'paypal.retry', retry: true };
+      }
+      // Final answers: paid, mismatch (logged), unknown row, declined (the return route is
+      // sending the buyer back to PayPal), expired (deliberately not captured).
+      if (
+        confirmed.order ||
+        ['paypal.mismatch', 'paypal.unknown', 'paypal.declined', 'paypal.expired'].includes(confirmed.type)
+      ) {
+        return confirmed;
+      }
+      return { ...confirmed, retry: true };
     },
 
     confirmPayment,

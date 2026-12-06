@@ -93,19 +93,36 @@ export interface PayBizInput {
   totalAmount: string;
   subject: string;
   mobile: boolean;
-  /** Absolute timeout, minutes (`timeout_express`). */
-  timeoutMinutes: number;
+  /**
+   * When the payment window closes (`time_expire`, Beijing time). Absolute on purpose:
+   * the relative `timeout_express` counts from whenever Alipay first sees the buyer, so
+   * a buyer who opens the link late could pay AFTER our hold on the stock had expired.
+   */
+  expireAt: Date;
   quitUrl?: string;
+}
+
+/**
+ * Alipay rejects subjects containing `/ = &` and similar (and it is shown to the
+ * buyer, so no control characters either). Replace them with spaces, collapse runs,
+ * and cap the length (the documented limit is 256 bytes; stay far under it).
+ */
+export function alipaySubject(raw: string): string {
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[\/=&%?#\\"'<>^|;:+@$*!~`{}[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (cleaned || 'Order').slice(0, 64);
 }
 
 export function buildPayBiz(input: PayBizInput): Record<string, unknown> {
   return {
     out_trade_no: input.outTradeNo,
     total_amount: input.totalAmount,
-    // Alipay rejects subjects over 256 chars.
-    subject: input.subject.slice(0, 120),
+    subject: alipaySubject(input.subject),
     product_code: input.mobile ? ALIPAY_PRODUCT_CODES.wap : ALIPAY_PRODUCT_CODES.page,
-    timeout_express: `${input.timeoutMinutes}m`,
+    time_expire: alipayTimestamp(input.expireAt),
     ...(input.mobile && input.quitUrl ? { quit_url: input.quitUrl } : {}),
   };
 }

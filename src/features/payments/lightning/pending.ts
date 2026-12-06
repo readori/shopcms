@@ -32,6 +32,10 @@ export interface PendingPayment {
   status: string; // 'pending' | 'settled' | 'expired'
   expires_at: string | null;
   created_at: string;
+  /** Last provider query made on a page load (ISO), for throttling. Null = never. */
+  last_checked_at?: string | null;
+  /** PayPal captures declined so far; feeds the capture's idempotency key. */
+  capture_attempts?: number;
 }
 
 export interface NewPendingPayment {
@@ -111,6 +115,44 @@ export async function getPendingByHash(
 export async function markPendingSettled(db: D1Database, paymentHash: string): Promise<void> {
   await db
     .prepare(`UPDATE pending_payments SET status = 'settled' WHERE payment_hash = ?`)
+    .bind(paymentHash)
+    .run();
+}
+
+/** True once the hold is over: marked expired, or `expires_at` has passed. */
+export function pendingExpired(
+  p: Pick<PendingPayment, 'status' | 'expires_at'>,
+  now = Date.now(),
+): boolean {
+  return p.status === 'expired' || (p.expires_at != null && Date.parse(p.expires_at) <= now);
+}
+
+/**
+ * Claim the right to query the provider for this row: true when nobody asked in
+ * the last `minIntervalMs` (and records that we are). One conditional UPDATE, so
+ * concurrent page polls cannot both pass.
+ */
+export async function claimProviderCheck(
+  db: D1Database,
+  paymentHash: string,
+  minIntervalMs: number,
+  now = Date.now(),
+): Promise<boolean> {
+  const res = await db
+    .prepare(
+      `UPDATE pending_payments SET last_checked_at = ?
+        WHERE payment_hash = ? AND status = 'pending'
+          AND (last_checked_at IS NULL OR last_checked_at <= ?)`,
+    )
+    .bind(new Date(now).toISOString(), paymentHash, new Date(now - minIntervalMs).toISOString())
+    .run();
+  return (res.meta?.changes ?? 0) > 0;
+}
+
+/** A PayPal capture was declined: the next capture gets a fresh idempotency key. */
+export async function bumpCaptureAttempts(db: D1Database, paymentHash: string): Promise<void> {
+  await db
+    .prepare(`UPDATE pending_payments SET capture_attempts = capture_attempts + 1 WHERE payment_hash = ?`)
     .bind(paymentHash)
     .run();
 }

@@ -8,9 +8,13 @@ import { isLegacyPublicId, publicIdToken } from '../../features/ids/publicId.ts'
 import { isAccessToken } from '../../features/ids/token.ts';
 import { resolveAccessToken } from '../../features/orders/guestAccess.ts';
 import { clearCart } from '../../features/cart/cart';
+import { getPendingByPublicId } from '../../features/payments/lightning/pending';
+import { settleRailOnLoad } from '../../features/payments/checkout/settle';
+import { CONFIRM_POLL_MAX, parsePollCount } from '../../features/payments/pollBound';
 import { catalogPath } from '../../features/settings/home';
 import { getLocale, localePrefix } from '../../features/i18n/locales';
 import { t } from '../../features/i18n/t';
+import { localizeHref } from '../../features/i18n/href';
 import ReviewForm from '../../features/reviews/ReviewForm.astro';
 import { reviewedProductIds } from '../../features/reviews/db';
 import { isReviewSuccess, parseReviewOutcome } from '../../features/reviews/outcome';
@@ -34,6 +38,38 @@ if (token && isAccessToken(token)) {
 // localizable and the middleware renders the 404 page in Chinese.
   return Astro.rewrite(`${localePrefix(locale)}/404`);
 }
+
+// Redirect rails (PayPal, Alipay, WeChat Pay): the buyer lands here straight from the
+// provider, often before — or without — any notification. Ask the PROVIDER (throttled
+// per row, same idempotent settlement path as the webhook) instead of waiting for a
+// callback that may be late or unreachable. Nothing in this request's query string is
+// trusted; the pending row is found through the guest token alone.
+const REDIRECT_RAILS = ['paypal', 'alipay', 'wechatpay'];
+if (!order && token && isAccessToken(token)) {
+  const access = await resolveAccessToken(env.DB, token);
+  const pending = access ? await getPendingByPublicId(env.DB, access.order_public_id) : null;
+  if (pending && pending.status === 'pending' && REDIRECT_RAILS.includes(pending.backend)) {
+    const ctx = Astro.locals.cfContext;
+    const settled = await settleRailOnLoad(
+      pending.backend as 'paypal' | 'alipay' | 'wechatpay',
+      pending,
+      Astro.url.origin,
+      Astro.locals.settings,
+      ctx ? ctx.waitUntil.bind(ctx) : undefined,
+    );
+    if (settled && access) order = await getOrderByPublicId(env.DB, access.order_public_id);
+  }
+}
+
+// The confirming page refreshes itself a bounded number of times, then stops and says
+// so — otherwise an abandoned or failed payment polls forever. The count rides in the
+// URL (no state, no JS).
+const pollCount = parsePollCount(Astro.url.searchParams.get('c'));
+const pollingGaveUp = pollCount >= CONFIRM_POLL_MAX;
+// The middleware rewrites /zh/... to the unprefixed route and only localizes <a>/<form>
+// attributes, so a <meta refresh> target has to carry the prefix itself.
+const refreshHref = localizeHref(`${Astro.url.pathname}?c=${pollCount + 1}`, locale);
+const checkAgainHref = Astro.url.pathname;
 
 // This page carries a capability URL: never cache it, never leak it in referrers.
 Astro.response.headers.set('cache-control', 'private, no-store');
@@ -196,12 +232,24 @@ if (order && order.status === 'paid' && token) {
       </Fragment>
     ) : (
       <Fragment>
-        {/* Order not recorded yet — poll until the webhook lands (no JS). */}
-        <meta http-equiv="refresh" content="3" />
-        <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'order.confirmingTitle')}…</h1>
-        <p class="text-muted">
-          {t(locale, 'order.confirmingBody')}
-        </p>
+        {pollingGaveUp ? (
+          <Fragment>
+            <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'order.stillConfirmingTitle')}</h1>
+            <p class="text-muted">{t(locale, 'order.stillConfirmingBody')}</p>
+            <a href={checkAgainHref} class="mt-4 inline-block font-medium text-accent hover:underline">
+              {t(locale, 'order.checkAgain')}
+            </a>
+          </Fragment>
+        ) : (
+          <Fragment>
+            {/* Order not recorded yet — poll until it lands (no JS), for a bounded time. */}
+            <meta http-equiv="refresh" content={`3;url=${refreshHref}`} />
+            <h1 class="mb-2 font-serif text-3xl tracking-tight sm:text-4xl">{t(locale, 'order.confirmingTitle')}…</h1>
+            <p class="text-muted">
+              {t(locale, 'order.confirmingBody')}
+            </p>
+          </Fragment>
+        )}
       </Fragment>
     )
   }

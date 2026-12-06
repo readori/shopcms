@@ -105,7 +105,18 @@ export function createWechatPayProvider(
         return { type: 'wechatpay.unknown' };
       }
       // Authentic and decrypted — and still only a nudge: WeChat is asked for the truth.
-      return confirmPayment(outTradeNo);
+      // The event is TRANSACTION.SUCCESS, so a query that does not say SUCCESS (or fails)
+      // must not be acknowledged: WeChat would stop retrying and the sale could be lost.
+      let confirmed: WebhookResult;
+      try {
+        confirmed = await confirmPayment(outTradeNo);
+      } catch {
+        return { type: 'wechatpay.retry', retry: true };
+      }
+      if (confirmed.order || confirmed.type === 'wechatpay.mismatch' || confirmed.type === 'wechatpay.unknown') {
+        return confirmed;
+      }
+      return { ...confirmed, retry: true };
     },
 
     confirmPayment,
@@ -113,6 +124,7 @@ export function createWechatPayProvider(
     /** `providerSessionId` is the out_trade_no. Full refund of what WeChat says was paid. */
     async refund(providerSessionId: string): Promise<void> {
       const r = await client.queryRaw(providerSessionId);
+      if (!r.verified) throw new Error('WeChat Pay response signature could not be verified');
       const total = (r.json?.amount as { total?: unknown } | undefined)?.total;
       if (r.status !== 200 || typeof total !== 'number' || total <= 0) {
         throw new Error('WeChat Pay could not find this order');

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createAlipayProvider } from './alipay';
 import { createAlipayClient } from './alipay/client';
-import { signingString } from './alipay/sign';
+import { alipaySubject, signingString } from './alipay/sign';
 import { generateTestKeyPair, referenceSign, referenceVerify, type TestKeyPair } from './crypto/testing';
 import { fakePendingDb, stubFetch, type RecordedCall } from './testDb';
 import type { CreateCheckoutParams } from './provider';
@@ -226,5 +226,117 @@ describe('Alipay client', () => {
     expect(gw.calls[0].url).toBe('https://openapi.alipay.com/gateway.do');
     expect(gw.calls[0].headers['content-type']).toContain('application/x-www-form-urlencoded');
     expect(signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+describe('Alipay notify: retry vs acknowledge (B1)', () => {
+  const notify = async () => signedNotify(notifyFields());
+
+  it.each([
+    ['unpaid', () => paidTrade({ trade_status: 'WAIT_BUYER_PAY' })],
+    ['trade not found yet', () => ({ code: '40004', msg: 'Business Failed', sub_code: 'ACQ.TRADE_NOT_EXIST' })],
+    ['a business error', () => ({ code: '20000', msg: 'Service Currently Unavailable', sub_code: 'aop.ACQ.SYSTEM_ERROR' })],
+  ])('a FINAL notify whose query says %s must be retried, not acknowledged', async (_name, reply) => {
+    const { provider } = setup(reply);
+    await provider.createCheckout(params());
+    const r = await provider.verifyWebhook(await notify(), new Headers());
+    expect(r.retry).toBe(true);
+    expect(r.order).toBeUndefined();
+  });
+
+  it('a FINAL notify whose query cannot be completed (unverifiable reply, outage) is retried', async () => {
+    const forged = stubFetch(() => new Response(`{"alipay_trade_query_response":${JSON.stringify(paidTrade())},"sign":"AAAA"}`));
+    const down = stubFetch(() => new Response('oops', { status: 503 }));
+    for (const gw of [forged, down]) {
+      const { db } = fakePendingDb();
+      const client = createAlipayClient(
+        { appId: APP_ID, privateKey: merchant.pkcs8Pem, publicKey: alipay.spkiPem, env: 'sandbox' },
+        gw.fetch,
+      );
+      const provider = createAlipayProvider(db, client, { appId: APP_ID, storeName: 'S' });
+      await provider.createCheckout(params());
+      const r = await provider.verifyWebhook(await notify(), new Headers());
+      expect(r.retry).toBe(true);
+    }
+  });
+
+  it('acknowledges paid, mismatch, unknown order and non-final statuses', async () => {
+    const paid = setup(() => paidTrade());
+    await paid.provider.createCheckout(params());
+    const rp = await paid.provider.verifyWebhook(await notify(), new Headers());
+    expect(rp.order).toBeTruthy();
+    expect(rp.retry).toBeUndefined();
+
+    const mm = setup(() => paidTrade({ total_amount: '0.01' }));
+    await mm.provider.createCheckout(params());
+    const rm = await mm.provider.verifyWebhook(await notify(), new Headers());
+    expect(rm.type).toBe('alipay.mismatch');
+    expect(rm.retry).toBeUndefined();
+
+    const unknown = await paid.provider.verifyWebhook(
+      await signedNotify(notifyFields({ out_trade_no: 'ord_unknown000' })),
+      new Headers(),
+    );
+    expect(unknown.type).toBe('alipay.unknown');
+    expect(unknown.retry).toBeUndefined();
+
+    const waiting = await paid.provider.verifyWebhook(
+      await signedNotify(notifyFields({ trade_status: 'WAIT_BUYER_PAY' })),
+      new Headers(),
+    );
+    expect(waiting.type).toBe('alipay.ignored');
+    expect(waiting.retry).toBeUndefined();
+  });
+});
+
+describe('Alipay payment window is absolute (S2)', () => {
+  it('sends time_expire (Beijing time) equal to the pending expiry, and no relative timeout', async () => {
+    const { rows, provider } = setup(() => paidTrade());
+    const before = Date.now();
+    const { url } = await provider.createCheckout(params());
+    const biz = JSON.parse(new URL(url).searchParams.get('biz_content')!);
+    expect(biz).not.toHaveProperty('timeout_express');
+    expect(biz.time_expire).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    const expiresAt = Date.parse(String(rows[0].expires_at));
+    expect(expiresAt - before).toBeGreaterThan(29 * 60 * 1000);
+    expect(expiresAt - before).toBeLessThan(31 * 60 * 1000);
+    // time_expire is the same instant, written in UTC+8, to the second.
+    const asBeijing = new Date(expiresAt + 8 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ');
+    expect(biz.time_expire).toBe(asBeijing);
+  });
+
+  it('points return_url at the order page (the page settles on load, nothing in the query is trusted)', async () => {
+    const { provider } = setup(() => paidTrade());
+    const { url } = await provider.createCheckout(params());
+    expect(new URL(url).searchParams.get('return_url')).toBe('https://shop.example/order/otk_abc');
+  });
+});
+
+describe('Alipay subject', () => {
+  it('strips forbidden characters and caps the length', () => {
+    expect(alipaySubject('Shop/A=B&C - 1234abcd')).toBe('Shop A B C - 1234abcd');
+    expect(alipaySubject('a\nb\tc')).toBe('a b c');
+    expect(alipaySubject('/=&')).toBe('Order');
+    expect(alipaySubject('x'.repeat(500))).toHaveLength(64);
+    expect(alipaySubject('小店/订单')).toBe('小店 订单');
+  });
+  it('is what goes on the wire', async () => {
+    const { provider } = setup(() => paidTrade());
+    const { url } = await provider.createCheckout(params());
+    const biz = JSON.parse(new URL(url).searchParams.get('biz_content')!);
+    expect(biz.subject).not.toMatch(/[\/=&]/);
+  });
+});
+
+describe('Alipay client drains error bodies', () => {
+  it('cancels the body of a non-2xx gateway reply', async () => {
+    let cancelled = false;
+    const body = new ReadableStream({ cancel: () => void (cancelled = true), pull: (c) => c.enqueue(new Uint8Array([1])) });
+    const client = createAlipayClient(
+      { appId: APP_ID, privateKey: merchant.pkcs8Pem, publicKey: alipay.spkiPem, env: 'sandbox' },
+      (async () => new Response(body, { status: 502 })) as typeof fetch,
+    );
+    await expect(client.queryRaw('x')).rejects.toThrow(/HTTP 502/);
+    expect(cancelled).toBe(true);
   });
 });

@@ -59,10 +59,12 @@ export function amountMatches(
 /**
  * Currencies PayPal Orders v2 accepts that we can express exactly. HUF and TWD
  * are accepted by PayPal but only WITHOUT decimals, while ISO says two — we would
- * have to round, which breaks the amount check, so they are left out.
+ * have to round, which breaks the amount check, so they are left out. CNY is left out
+ * too: PayPal accepts it only for accounts in mainland China, so on an ordinary
+ * merchant account every CNY order would fail at create time.
  */
 export const PAYPAL_CURRENCIES: ReadonlySet<string> = new Set([
-  'AUD', 'BRL', 'CAD', 'CNY', 'CZK', 'DKK', 'EUR', 'HKD', 'ILS', 'JPY', 'MYR', 'MXN', 'NZD',
+  'AUD', 'BRL', 'CAD', 'CZK', 'DKK', 'EUR', 'HKD', 'ILS', 'JPY', 'MYR', 'MXN', 'NZD',
   'NOK', 'PHP', 'PLN', 'GBP', 'SGD', 'SEK', 'CHF', 'THB', 'USD',
 ]);
 

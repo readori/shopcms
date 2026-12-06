@@ -60,7 +60,10 @@ export function createAlipayClient(cfg: AlipayConfig, fetchImpl: typeof fetch = 
       body: buildGatewayForm(signed),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`Alipay gateway HTTP ${res.status}`);
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Alipay gateway HTTP ${res.status}`);
+    }
     const parsed = await parseGatewayResponse(pub, await res.text(), method);
     if (!parsed) throw new Error('Alipay gateway returned an unrecognised response');
     return parsed;
@@ -73,7 +76,7 @@ export function createAlipayClient(cfg: AlipayConfig, fetchImpl: typeof fetch = 
       amountMinor: number;
       subject: string;
       mobile: boolean;
-      timeoutMinutes: number;
+      expireAt: Date;
       notifyUrl: string;
       returnUrl: string;
       quitUrl?: string;
@@ -92,7 +95,7 @@ export function createAlipayClient(cfg: AlipayConfig, fetchImpl: typeof fetch = 
             totalAmount: minorToDecimalString(input.amountMinor, 'CNY'),
             subject: input.subject,
             mobile: input.mobile,
-            timeoutMinutes: input.timeoutMinutes,
+            expireAt: input.expireAt,
             quitUrl: input.quitUrl,
           }),
         }),

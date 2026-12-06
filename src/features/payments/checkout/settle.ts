@@ -1,17 +1,21 @@
 import { env } from 'cloudflare:workers';
 import {
+  claimProviderCheck,
   markPendingSettled,
   pendingToPaidOrder,
   type PendingPayment,
 } from '../lightning/pending';
 import { getLightningBackend } from '../lightning';
-import { getPaymentProvider, type PaymentMethod } from '../index';
+import { getPaymentProvider, isMethodEnabled, type PaymentMethod } from '../index';
 import { getOrderByProviderSessionId, recordPaidOrder } from '../../orders/db';
 import { recordPaidWebhookOrder } from '../../orders/recordWebhook';
 import { resolveRequiredOrderEmail } from '../../email/orderPolicy';
 import { deliverOrderNotifications } from '../../email/outbox';
 import type { StoreSettings } from '../../settings/db';
 import { purgeStockProductCache } from '../../cache/purge';
+
+/** Minimum gap between provider queries for one pending row (the page polls every ~4 s). */
+export const RAIL_CHECK_INTERVAL_MS = 12_000;
 
 // Settlement logic for the self-rendered /pay page, one function per method. Kept
 // here (beside the views) so the route stays a thin dispatcher.
@@ -21,6 +25,8 @@ export interface DemoSettleResult {
    *  its guest param — this module never emits a bare public-id URL. */
   settled?: boolean;
   declined?: string | null;
+  /** Demo is not an enabled method right now (disabled, or hidden behind a live rail). Nothing was recorded. */
+  refused?: boolean;
 }
 
 const DECLINE: Record<string, string> = {
@@ -41,6 +47,10 @@ export async function settleDemoCheckout(
   settings?: StoreSettings,
   waitUntil?: (promise: Promise<unknown>) => void,
 ): Promise<DemoSettleResult> {
+  // The last gate before a no-charge order is written: demo must be an enabled
+  // method NOW, whatever state the pending row was created in (a demo checkout
+  // started before a real rail went live must not settle afterwards).
+  if (!isMethodEnabled('demo', settings)) return { refused: true };
   // Fail closed after the demo window even if a POST slips past the page guard.
   if (pending.expires_at != null && Date.parse(pending.expires_at) <= Date.now()) {
     return { declined: 'This demo checkout has expired.' };
@@ -115,10 +125,15 @@ export async function settleRailOnLoad(
   waitUntil?: (promise: Promise<unknown>) => void,
 ): Promise<boolean> {
   try {
-    const provider = await getPaymentProvider(method);
-    const result = await provider.confirmPayment?.(pending.payment_hash);
-    if (result?.order) {
-      await recordPaidWebhookOrder(result, origin, method, settings, waitUntil);
+    // The pages that call this reload every few seconds. Ask the provider at most once per
+    // RAIL_CHECK_INTERVAL_MS per row (a conditional UPDATE claims the slot, so two tabs
+    // cannot both ask); a throttled load just reports whether the webhook already won.
+    if (await claimProviderCheck(env.DB, pending.payment_hash, RAIL_CHECK_INTERVAL_MS)) {
+      const provider = await getPaymentProvider(method);
+      const result = await provider.confirmPayment?.(pending.payment_hash);
+      if (result?.order) {
+        await recordPaidWebhookOrder(result, origin, method, settings, waitUntil);
+      }
     }
   } catch (err) {
     // Provider unreachable or a transient failure — the page reload retries.

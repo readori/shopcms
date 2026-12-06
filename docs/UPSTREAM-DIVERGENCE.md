@@ -109,3 +109,13 @@
 | `src/pages/admin/settings.astro` | Payments 区：默认通道下拉与开关覆盖新通道；Stripe 卡片加钱包开关与 webhook 地址；新增 PayPal/支付宝/微信卡片（`PaymentRails.astro`）；`save_paypal/alipay/wechatpay`（保存前校验密钥格式）与 `test_payment`（测试连接）动作；一次性提示可显示测试结果 | ADR-003 §2 |
 | `src/features/i18n/messages/en.ts`、`zh.ts` | 新增支付通道按钮、设置指南、微信二维码页、订单支付方式文案；Stripe 按钮改为「Card · Apple Pay · Google Pay / 银行卡 · Apple Pay · Google Pay」 | ADR-003 §1；ADR-001 §4 |
 | `src/features/payments/index.ts`、`methods.ts`、`src/pages/admin/settings.astro` | 演示结账在任一真实通道可用后自动对买家隐藏（除非店主把演示设为默认）；策略抽成纯函数 `withDemoPolicy` 并有单测 | 上游「演示永远可用」会让正式店铺的顾客下免费测试单 |
+| `src/features/payments/enabled.ts`、`index.ts` | `enabledMethods` 的纯逻辑抽到 `computeEnabledMethods`/`isMethodEnabled`（带单测）；`index.ts` 新增 `isMethodEnabled` | 结账页、`/pay`、`/api/checkout` 用同一条「已启用通道」规则，停用或被隐藏的通道（含演示）不能靠网址直达 |
+| `src/pages/checkout.astro`、`src/pages/pay/[publicId].astro`、`src/features/payments/checkout/settle.ts`、`src/pages/api/checkout.ts` | 要求通道在 `enabledMethods` 内；演示 POST/`settleDemoCheckout` 在写订单前再校验；被拒回购物车并带本地化错误 | 安全审查 S1：`GET /checkout?method=demo` 会自动提交并记一笔无人付款的已付订单 |
+| `src/pages/api/webhook/[provider].ts`、`src/features/payments/callbacks.ts` | 路由改为薄壳，判定逻辑移入纯模块：回调正文 64 KiB 上限（413）、已验签但查询未确认时回复非成功让服务商重发、金额不符告警 | 安全审查 B1：确认查询失败也回 `success` 会丢失已付订单；同时让路由逻辑可测 |
+| `src/pages/order/[token].astro` | 未入账时对 PayPal/支付宝/微信按每行节流主动查单入账；自动刷新有上限，之后显示「仍在确认」与手动刷新链接 | 支付宝等直连通道缺少买家侧确认（S3）；避免永远轮询 |
+| `src/pages/api/payments/paypal/return.ts` | 过期不抓取并提示；拒付（422）回 PayPal 批准页或购物车 | S2、S5 |
+| `migrations/0051_pending_rail_state.sql`、`src/features/payments/lightning/pending.ts`、`checkout/settle.ts` | `pending_payments` 增加 `last_checked_at`、`capture_attempts`；`claimProviderCheck` 节流、`pendingExpired`、`bumpCaptureAttempts`；`settleRailOnLoad` 每行至多每 12 秒查询一次 | 4 秒轮询不应变成每次都打服务商接口；拒付后换新的 PayPal-Request-Id |
+| `src/features/orders/db.ts` | 入库币种统一小写 | Stripe 小写、新通道大写，统一后任何币种比较/分组都不分大小写出错 |
+| `src/features/payments/secretValidation.ts`、`src/pages/admin/settings.astro`、`src/features/payments/admin/PaymentRails.astro` | 保存时真正 `importKey` 校验 RSA 密钥并明确拒绝证书；支付宝/微信 Mode 增加默认「未启用」选项，保存卡片不再悄悄启用；切换 Mode 的警告与保存提示 | 审查：避免首位顾客付款时才发现密钥不可用，避免未选择的通道被误启用 |
+| `src/features/payments/checkout/WeChatPay.astro` | 「返回购物车」链接显式加语言前缀 | 不依赖 HTMLRewriter 的隐式改写 |
+| `src/features/i18n/messages/en.ts`、`zh.ts` | 新增 `checkout.err.methodUnavailable`、`pay.paypal.expired/declined`、`order.stillConfirmingTitle/Body`、`order.checkAgain` | 上述新提示，中英文齐备 |
