@@ -64,4 +64,4 @@ D1 数据库、R2 存储桶和 Worker 密钥都由工作流自动创建，不需
 - **创建 R2 存储桶失败**：账号还没启用 R2，或 Token 缺少 R2 编辑权限。
 - **D1 相关 403**：Token 缺少 **D1 → Edit**。
 - **workers.dev 子域未注册**：先在控制台打开一次 Workers & Pages。
-- 本地开发、更多配置与架构说明见 `README.md`、`CUSTOMIZING.md`、`AGENTS.md`。
+- 本地开发见 [README.zh-CN.md](../README.zh-CN.md)；更多配置与架构说明见 [REFERENCE.md](REFERENCE.md)、`CUSTOMIZING.md`、`AGENTS.md`。

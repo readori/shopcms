@@ -60,7 +60,7 @@ import { getLocale, type Locale } from './features/i18n/locales';
  *      with Access, on a public deploy.
  *
  * Cloudflare Access is the recommended production protection (edge SSO/MFA); the
- * wizard-set password is the built-in alternative. See README → Admin auth. JWT
+ * wizard-set password is the built-in alternative. See docs/REFERENCE.md → Admin auth. JWT
  * verification lives in features/auth/access.ts; session signing in
  * features/auth/session.ts.
  */
@@ -217,7 +217,7 @@ async function gate(
   //    setup wizard is open so the operator can create the password — which trips
   //    step 2 and locks the door. Everything else under /admin bounces to setup;
   //    admin APIs get 401. (Set the password promptly, or front /admin with
-  //    Cloudflare Access, to close this window. See README → Admin auth.)
+  //    Cloudflare Access, to close this window. See docs/REFERENCE.md → Admin auth.)
   if (path === '/admin/setup') return next();
   if (path.startsWith('/api/')) {
     return new Response('Admin not set up yet — complete /admin/setup first.', { status: 401 });

@@ -120,3 +120,17 @@
 | `src/features/payments/checkout/WeChatPay.astro` | 「返回购物车」链接显式加语言前缀 | 不依赖 HTMLRewriter 的隐式改写 |
 | `src/features/i18n/messages/en.ts`、`zh.ts` | 新增 `checkout.err.methodUnavailable`、`pay.paypal.expired/declined`、`order.stillConfirmingTitle/Body`、`order.checkAgain` | 上述新提示，中英文齐备 |
 | `.github/workflows/verify.yml`、`.github/workflows/deploy.yml` | 触发方式改为只有 `workflow_dispatch`：推送、合并、PR 都不再自动运行，校验与部署都由店主手动启动（deploy 仍只对 `main` 生效） | 用户要求「不要合并就自动执行 CI，所有执行都由用户手动执行」；店主的 CI 统一在 `readori/test-env-setup` 中手动运行，本仓库的工作流保留给开源用户 |
+| `migrations/0052_order_disputes.sql` | 新增 `order_disputes` 表（UNIQUE `(provider, provider_dispute_id)`），纯加法 | ADR 补充决定：争议同步 |
+| `src/features/disputes/*`（新增：`db`、`sync`、`normalize`、`email`、`notify`、`DisputePanel.astro` 及单测） | 争议单语句 upsert（按事件时间单调）、关联订单、输掉且资金被扣回时并入退款对账、店主邮件、后台面板 | 同上；上游完全不处理争议 |
+| `src/features/payments/provider.ts` | `WebhookResult` 增加 `disputeSync`，新增 `DisputeSyncInput`/`DisputeStatus` 类型 | 争议事件走与 `refundSync` 同样的端口 |
+| `src/features/payments/stripe.ts` | `verifyWebhook` 识别 `charge.dispute.*` 事件并归一化 | 争议同步 |
+| `src/features/payments/paypal.ts`、`paypal/api.ts`、`paypal/client.ts` | 处理 `PAYMENT.CAPTURE.REFUNDED/REVERSED` 与 `CUSTOMER.DISPUTE.*`（验签后回查）；`ACTIONABLE_EVENTS` 扩充；纯函数 `computePayPalRefundTotal`、`captureIdFromEvent`、`captureAmountMinor`；客户端增加 `getCapture`、`getDispute`；`findSessionIdForPayment` 兜底旧订单 | PayPal 后台发起的退款与争议自动同步 |
+| `src/features/payments/callbacks.ts` | Stripe 路径的 `record` 失败显式回 500；PayPal 路径注释说明 refund/dispute 复用同一条 record；其余不变 | 持久化失败让服务商重试 |
+| `src/features/orders/recordWebhook.ts` | 退款事件后继续处理 `disputeSync`；会话查找抽成 `sessionLookup`；争议冲回（REVERSED）不发「已退款」客户邮件；争议打开通知店主 | 争议同步 |
+| `src/features/orders/filter.ts`、`filter.test.ts` | 新增 `disputed` 筛选（`?dispute=disputed`，固定 EXISTS 子查询）；解析结果多一个字段，两条断言随之加上 `disputed` | 订单列表「Disputed」筛选 |
+| `src/pages/admin/orders/index.astro`、`[id].astro` | 列表筛选项、争议徽标与「未匹配争议」提示；详情页加 `DisputePanel` | 后台可见争议 |
+| `src/features/refunds/RefundPanel.astro` | PayPal 订单也显示 Refund 按钮；新增复核原因文案 `dispute_funds_reinstated` | PayPal 退款通知同步后，按钮与 webhook 共用绝对总额，只计一次 |
+| `package.json`、`test/integration/disputes.mjs` | `test:integration` 加入争议与 PayPal 退款同步的集成测试 | 对真实 D1 验证 |
+| `docs/PAYMENTS.md` | 退款与争议同步的事件清单、处理规则、沙箱验证项 | 店主配置依据 |
+| `src/features/payments/admin/PaymentRails.astro`、`src/pages/admin/settings.astro` | PayPal/Stripe webhook 提示文字补上退款与争议事件 | 与 `docs/PAYMENTS.md` 一致 |
+| `README.md`（重写）、`README.zh-CN.md`、`docs/REFERENCE.md`（新增） | README 改为本店的简短首页（目录内链、功能、快速开始、部署、收款、双语、开发、文档索引），另有中文版；上游 README 的技术参考原文（从 Scaffold a store 到 Cost）整体移到 `docs/REFERENCE.md` 并加目录。代码与配置注释中的「README → X」改指 `docs/REFERENCE.md → X`（`src/middleware.ts`、`src/config.ts`、`src/pages/admin/products/index.astro`、`wrangler.template.jsonc`、`wrangler.jsonc`、`AGENTS.md`） | 用户要求：README 太长影响体验，需要内链目录和中文版 |

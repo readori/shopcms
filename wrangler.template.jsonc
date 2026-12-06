@@ -67,13 +67,13 @@
     "TIME_ZONE": "UTC"
     // Serve product images from an R2 custom domain (bypasses the Worker /images
     // route and unlocks on-demand delivery in Admin); connect a public custom
-    // domain to the bucket first. See README.
+    // domain to the bucket first. See docs/REFERENCE.md → Settings.
     // "IMAGE_BASE_URL": "https://images.example.com"
     //
     // This store's MCP endpoint, if you deployed the optional mcp/ Worker.
     // llms.txt advertises it to agents only when set — leave it unset and
     // nothing is advertised, rather than pointing at an endpoint that is not
-    // there. See README → MCP server.
+    // there. See docs/REFERENCE.md → MCP server.
     // "MCP_URL": "https://your-mcp-host/mcp"
   }
 }

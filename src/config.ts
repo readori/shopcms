@@ -29,7 +29,7 @@ export interface SiteConfig {
     /**
      * Customer accounts (passwordless magic-link login + /account order history).
      * Off by default. When on, needs the AUTH_SECRET secret (signs the login token
-     * + session cookie) AND email configured (to send the link). See README → Accounts.
+     * + session cookie) AND email configured (to send the link). See docs/REFERENCE.md → Accounts.
      */
     accounts: boolean;
   };
@@ -99,7 +99,7 @@ export interface SiteConfig {
    * Product search backend (features/search). 'fts' (default) = SQLite FTS5
    * keyword search — $0, fully local, exact/typo-tolerant. 'vector' = SEMANTIC
    * search via Workers AI embeddings + Vectorize (meaning-based; needs the AI +
-   * VECTORIZE bindings and a created index — see README → Search). Overridable via
+   * VECTORIZE bindings and a created index — see docs/REFERENCE.md → Search). Overridable via
    * the SEARCH_PROVIDER var. `embeddingModel` must match the index's dimensions
    * (bge-base-en-v1.5 = 768). `topK` caps semantic results.
    */

@@ -87,7 +87,7 @@
 			"bucket_name": "minshop-files"
 		}
 	],
-	// Optional integrations — uncomment + redeploy to enable (see README → Search,
+	// Optional integrations — uncomment + redeploy to enable (see docs/REFERENCE.md → Search,
 	// Settings). Each is just a binding; the code checks for it and falls back.
 	//   "images": { "binding": "IMAGES" },
 	//   "ai": { "binding": "AI" },
@@ -96,7 +96,7 @@
 	//
 	// Serve product images from an R2 custom domain (bypasses the Worker /images
 	// route and unlocks the Admin image-delivery selector) — connect a public custom
-	// domain to the bucket, then set (README → Settings):
+	// domain to the bucket, then set (docs/REFERENCE.md → Settings):
 	//   "vars": { "IMAGE_BASE_URL": "https://images.example.com" },
 	//
 	// Store name, time zone, and the search backend are all set

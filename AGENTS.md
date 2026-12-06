@@ -216,7 +216,7 @@ To swap/add a provider, write one adapter file + wire the factory:
 
 ## Gotchas — preflight checklist
 
-These cost afternoons. Most are in the README "Gotchas" section too.
+These cost afternoons. Most are in the "Gotchas" section of docs/REFERENCE.md too.
 
 - **Node ≥ 22.12** (`nvm use 22`). Use Node 22 (the tested/supported release line).
 - **Bare `<` / `<=` in an Astro `{expression}`** parses as a tag open → a
