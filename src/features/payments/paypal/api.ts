@@ -1,4 +1,4 @@
-import { amountMatches, minorToDecimalString } from '../money';
+import { amountMatches, decimalStringToMinor, minorToDecimalString } from '../money';
 
 /**
  * PayPal Orders v2 — pure request building and response interpretation.
@@ -62,7 +62,12 @@ interface PayPalLink {
   rel?: string;
   href?: string;
 }
-interface PayPalCapture {
+export interface PayPalRefund {
+  id?: string;
+  status?: string;
+  amount?: { currency_code?: string; value?: string };
+}
+export interface PayPalCapture {
   id?: string;
   status?: string;
   amount?: { currency_code?: string; value?: string };
@@ -79,7 +84,7 @@ export interface PayPalOrder {
     custom_id?: string;
     invoice_id?: string;
     amount?: { currency_code?: string; value?: string };
-    payments?: { captures?: PayPalCapture[] };
+    payments?: { captures?: PayPalCapture[]; refunds?: PayPalRefund[] };
   }>;
 }
 
@@ -217,9 +222,14 @@ export function buildVerifyWebhookBody(
 export interface PayPalEvent {
   id?: string;
   event_type?: string;
+  create_time?: string;
   resource?: {
     id?: string;
     custom_id?: string;
+    dispute_id?: string;
+    links?: PayPalLink[];
+    amount?: { currency_code?: string; value?: string };
+    create_time?: string;
     supplementary_data?: { related_ids?: { order_id?: string } };
   };
 }
@@ -234,7 +244,19 @@ export function parseEvent(raw: string): PayPalEvent | null {
 }
 
 /** Events that mean "this order may now be capturable / captured" and warrant a re-query. */
-export const ACTIONABLE_EVENTS = new Set(['PAYMENT.CAPTURE.COMPLETED', 'CHECKOUT.ORDER.APPROVED']);
+export const ACTIONABLE_EVENTS = new Set([
+  'PAYMENT.CAPTURE.COMPLETED',
+  'CHECKOUT.ORDER.APPROVED',
+  // Refund / dispute sync: each is only a nudge, re-queried after verification.
+  'PAYMENT.CAPTURE.REFUNDED',
+  'PAYMENT.CAPTURE.REVERSED',
+  'CUSTOMER.DISPUTE.CREATED',
+  'CUSTOMER.DISPUTE.UPDATED',
+  'CUSTOMER.DISPUTE.RESOLVED',
+]);
+
+/** Events whose resource is a refund/reversal object linking `up` to its capture. */
+export const REFUND_EVENTS = new Set(['PAYMENT.CAPTURE.REFUNDED', 'PAYMENT.CAPTURE.REVERSED']);
 
 /**
  * The PayPal ORDER id an event concerns. For CHECKOUT.ORDER.APPROVED the resource
@@ -244,4 +266,78 @@ export const ACTIONABLE_EVENTS = new Set(['PAYMENT.CAPTURE.COMPLETED', 'CHECKOUT
 export function eventOrderId(event: PayPalEvent): string | null {
   if (event.event_type === 'CHECKOUT.ORDER.APPROVED') return event.resource?.id ?? null;
   return event.resource?.supplementary_data?.related_ids?.order_id ?? null;
+}
+
+/**
+ * The capture a refund/reversal event concerns: its resource's `up` link points at
+ * `.../v2/payments/captures/{id}`. Only the id is taken from the link — nothing is
+ * fetched from the URL itself.
+ */
+export function captureIdFromEvent(event: PayPalEvent): string | null {
+  const href = event.resource?.links?.find((l) => l.rel === 'up')?.href;
+  if (typeof href !== 'string') return null;
+  const m = /\/v2\/payments\/captures\/([A-Za-z0-9_-]+)(?:[/?#]|$)/.exec(href);
+  return m ? m[1] : null;
+}
+
+export type RefundTotal =
+  | { ok: true; cents: number; currency: string }
+  | { ok: false; reason: 'currency_mismatch' | 'bad_amount' };
+
+/**
+ * Cumulative refunded total of a PayPal order: the sum of its COMPLETED refunds
+ * across every purchase unit, in minor units. PENDING / FAILED / CANCELLED
+ * refunds moved no money and are ignored. Absolute by construction, so it can be
+ * reported as-is and reconciled with the same MAX() logic as Stripe's
+ * `amount_refunded`.
+ *
+ * Every COMPLETED refund must be in the currency of the captures; anything else
+ * means the event and the order disagree about what was charged, and adding the
+ * numbers anyway would corrupt the total.
+ */
+export function computePayPalRefundTotal(order: PayPalOrder): RefundTotal {
+  const units = order.purchase_units ?? [];
+  const captures = units.flatMap((u) => u.payments?.captures ?? []);
+  const refunds = units
+    .flatMap((u) => u.payments?.refunds ?? [])
+    .filter((r) => r.status === 'COMPLETED');
+
+  const currencies = new Set<string>();
+  for (const c of captures) {
+    if (c.status === 'COMPLETED' || c.status === 'REFUNDED' || c.status === 'PARTIALLY_REFUNDED') {
+      if (c.amount?.currency_code) currencies.add(c.amount.currency_code.toUpperCase());
+    }
+  }
+  for (const r of refunds) {
+    if (!r.amount?.currency_code) return { ok: false, reason: 'bad_amount' };
+    currencies.add(r.amount.currency_code.toUpperCase());
+  }
+  if (refunds.length === 0) {
+    const [only] = [...currencies];
+    return { ok: true, cents: 0, currency: only ?? '' };
+  }
+  if (currencies.size !== 1) return { ok: false, reason: 'currency_mismatch' };
+  const currency = [...currencies][0];
+
+  let cents = 0;
+  for (const r of refunds) {
+    const minor = decimalStringToMinor(r.amount?.value, currency);
+    if (minor === null) return { ok: false, reason: 'bad_amount' };
+    cents += minor;
+  }
+  return { ok: true, cents, currency };
+}
+
+/** The original amount of one capture (any status): what a reversal takes back. */
+export function captureAmountMinor(
+  order: PayPalOrder,
+  captureId: string,
+): { cents: number; currency: string } | null {
+  for (const u of order.purchase_units ?? []) {
+    const c = u.payments?.captures?.find((x) => x.id === captureId);
+    if (!c?.amount?.currency_code) continue;
+    const cents = decimalStringToMinor(c.amount.value, c.amount.currency_code);
+    if (cents !== null) return { cents, currency: c.amount.currency_code };
+  }
+  return null;
 }

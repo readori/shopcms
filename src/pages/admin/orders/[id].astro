@@ -23,6 +23,7 @@ import {
 } from '../../../features/shipping/labelStore';
 import { shouldSendCustomerOrderEmail } from '../../../features/email/orderPolicy';
 import RefundPanel from '../../../features/refunds/RefundPanel.astro';
+import DisputePanel from '../../../features/disputes/DisputePanel.astro';
 import { formatWeight } from '../../../features/shipping/weight';
 import { parseOrderOrLegacyPublicId } from '../../../features/ids/publicId';
 
@@ -275,6 +276,7 @@ const willEmailCustomer =
     </div>
   </dl>
 
+  <DisputePanel order={order} timeZone={timeZone} paypalMode={Astro.locals.settings?.paypalMode} />
   <RefundPanel order={order} timeZone={timeZone} />
 
   <div class="mb-8 rounded-lg border border-line p-5">

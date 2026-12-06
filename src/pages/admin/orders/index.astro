@@ -22,8 +22,10 @@ import {
   hasOrderFilters,
   ORDER_STATUS_OPTIONS,
   ORDER_METHOD_OPTIONS,
+  ORDER_DISPUTE_OPTIONS,
 } from '../../../features/orders/filter';
 import { listUnmatchedRefundEvents } from '../../../features/refunds/db';
+import { disputeBadges, countUnmatchedDisputes } from '../../../features/disputes/db';
 import {
   parseOrderOrLegacyPublicId,
   parsePublicId,
@@ -103,6 +105,14 @@ const conflictOrders = new Map(
       .map(async (e) => [e.order_id!, await getOrder(env.DB, e.order_id!)] as const),
   ),
 );
+const badges = await disputeBadges(env.DB, orders.map((o) => o.id));
+const unmatchedDisputes = await countUnmatchedDisputes(env.DB);
+const DISPUTE_BADGE: Record<string, { label: string; cls: string }> = {
+  open: { label: 'Disputed', cls: 'bg-red-50 text-red-700 ring-red-200' },
+  lost: { label: 'Dispute lost', cls: 'bg-red-50 text-red-700 ring-red-200' },
+  won: { label: 'Dispute won', cls: 'bg-green-50 text-green-700 ring-green-200' },
+  closed: { label: 'Dispute closed', cls: 'bg-white text-gray-500 ring-line' },
+};
 const listError = Astro.url.searchParams.get('error');
 ---
 
@@ -123,6 +133,14 @@ const listError = Astro.url.searchParams.get('error');
           ))}
         </ul>
       </section>
+    )
+  }
+  {
+    unmatchedDisputes > 0 && (
+      <p class="mb-6 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        {unmatchedDisputes} dispute{unmatchedDisputes === 1 ? '' : 's'} could not be matched to an order. Check the
+        payment provider dashboard; the shop keeps them and links them once the order is known.
+      </p>
     )
   }
   {
@@ -274,6 +292,13 @@ const listError = Astro.url.searchParams.get('error');
         value: filters.method,
         options: ORDER_METHOD_OPTIONS,
       },
+      {
+        name: 'dispute',
+        label: 'Disputes',
+        anyLabel: 'All orders',
+        value: filters.disputed ? 'disputed' : null,
+        options: ORDER_DISPUTE_OPTIONS,
+      },
     ]}
   />
 
@@ -346,6 +371,14 @@ const listError = Astro.url.searchParams.get('error');
               <span class="rounded-full bg-white px-2 py-0.5 text-xs uppercase tracking-wide text-gray-500 ring-1 ring-line">
                 {o.status}
               </span>
+              {badges.has(o.id) && (
+                <span
+                  data-testid="dispute-badge"
+                  class={`ml-1 rounded-full px-2 py-0.5 text-xs uppercase tracking-wide ring-1 ${DISPUTE_BADGE[badges.get(o.id)!].cls}`}
+                >
+                  {DISPUTE_BADGE[badges.get(o.id)!].label}
+                </span>
+              )}
             </td>
             <td data-label="Fulfillment" class="py-3 pr-4">
               <span

@@ -4,6 +4,8 @@ import { recordPaidOrder, getOrderByProviderSessionId } from './db';
 import { deliverOrderNotifications, sweepStaleNotifications } from '../email/outbox';
 import { persistRefundEvent, applyRefundEvent } from '../refunds/sync';
 import { sendRefundNotice } from '../refunds/notify';
+import { applyDisputeEvent } from '../disputes/sync';
+import { notifyOwnerOfDispute } from '../disputes/notify';
 import { getPaymentProvider, type PaymentMethod } from '../payments';
 import type { StoreSettings } from '../settings/db';
 import {
@@ -58,6 +60,20 @@ export async function recordPaidWebhookOrder(
     await markInventoryReservationPaymentPending(env.DB, result.pendingReservationId);
   }
 
+  // Resolve a payment id back to its checkout session for orders settled before
+  // the id was stored. Building the client throws if the rail isn't fully
+  // configured. That must not turn a valid, already-persisted event into a 500
+  // and an endless provider retry — without the lookup the event stays queued.
+  const sessionLookup = async () => {
+    try {
+      const provider = await getPaymentProvider(paymentMethod as PaymentMethod);
+      return provider.findSessionIdForPayment?.bind(provider);
+    } catch (err) {
+      console.error('Refund correlation provider unavailable:', err);
+      return undefined;
+    }
+  };
+
   // A refund reported by the provider. persistRefundEvent is deliberately NOT
   // wrapped: if we can't even record the event, the caller should 5xx so the
   // provider retries. Everything after it is recoverable from the stored row,
@@ -65,24 +81,26 @@ export async function recordPaidWebhookOrder(
   // the provider redeliver a valid event forever.
   if (result.refundSync) {
     await persistRefundEvent(env.DB, paymentMethod, result.refundSync);
-    // Building the client throws if the rail isn't fully configured. That must
-    // not turn a valid, already-persisted event into a 500 and an endless
-    // provider retry — without the lookup the event simply stays queued.
-    let findSessionIdForPayment;
-    try {
-      const provider = await getPaymentProvider(paymentMethod as PaymentMethod);
-      findSessionIdForPayment = provider.findSessionIdForPayment?.bind(provider);
-    } catch (err) {
-      console.error('Refund correlation provider unavailable:', err);
-    }
     const outcome = await applyRefundEvent(env.DB, paymentMethod, result.refundSync, {
-      findSessionIdForPayment,
+      findSessionIdForPayment: await sessionLookup(),
     });
-    if (outcome.status === 'processed') {
+    // A reversal is the buyer's dispute taking money back, not a refund the
+    // merchant made: no "your order was refunded" email for it.
+    if (outcome.status === 'processed' && !result.disputeSync) {
       await sendRefundNotice(outcome.orderId, outcome.deltaCents, origin);
     }
-    return;
   }
+
+  // A dispute event. The upsert inside applyDisputeEvent is the persistence step
+  // (unmatched disputes are kept with no order) and is NOT wrapped: if it fails
+  // the caller 5xxs and the provider retries. The owner email is best effort.
+  if (result.disputeSync) {
+    const outcome = await applyDisputeEvent(env.DB, result.disputeSync, {
+      findSessionIdForPayment: await sessionLookup(),
+    });
+    await notifyOwnerOfDispute(outcome.dispute, origin);
+  }
+  if (result.refundSync || result.disputeSync) return;
 
   if (!result.order) return;
 

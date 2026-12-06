@@ -15,3 +15,9 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # @astrojs/check (astro check, part of npm run verify) declares
+      # peer typescript "^5 || ^6": a TypeScript 7 bump makes `npm ci` fail
+      # with ERESOLVE. Drop this once @astrojs/check accepts TypeScript 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]

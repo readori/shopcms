@@ -35,11 +35,11 @@
 
 **填写**：Secret key、Webhook signing secret。
 
-**回调地址**：`https://<你的店铺域名>/api/webhook/stripe`，事件勾选 `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`charge.refunded`（最后一个把你在 Stripe 后台做的退款同步回订单）。Stripe 模式的支付宝与微信支付也用这一个 webhook。
+**回调地址**：`https://<你的店铺域名>/api/webhook/stripe`，事件勾选 `checkout.session.completed`、`checkout.session.async_payment_succeeded`、`charge.refunded`，以及争议事件（见下文「退款与争议自动同步」）。Stripe 模式的支付宝与微信支付也用这一个 webhook。
 
 **钱包开关**：「Show wallets on the Stripe checkout page」，默认开。
 - Apple Pay 与 Google Pay 在 Checkout 里不是单独的支付方式，只要接受 `card`，Stripe 就在**支持的设备与浏览器**上自动显示（Apple Pay 需要 Safari / 已绑卡的 Apple 设备；Google Pay 需要 Chrome / 已绑卡的 Google 账号）。托管页不需要域名验证。不支持的设备上只会看到普通银行卡表单，这是正常的。
-- 关闭开关时，会话固定为 `payment_method_types=['card']` 并通过 `wallet_options.link.display='never'` 隐藏 Link 钱包。**Stripe 的 Checkout 会话 API 没有单独关闭 Apple Pay / Google Pay 的参数**（已按所用 `stripe` 库 `22.4` / API `2026-07-29.dahlia` 的类型定义核对：`wallet_options` 里只有 `link`）。要彻底隐藏 Apple Pay / Google Pay，请在 Stripe 后台 Settings → Payment methods → Wallets 关闭。
+- 关闭开关时，会话用 `allowed_payment_method_types=['card']` 只保留银行卡 并通过 `wallet_options.link.display='never'` 隐藏 Link 钱包。**Stripe 的 Checkout 会话 API 没有单独关闭 Apple Pay / Google Pay 的参数**（已按所用 `stripe` 库 `23.2` / API `2026-11-18.endive` 的类型定义核对：`wallet_options` 里只有 `link`）。要彻底隐藏 Apple Pay / Google Pay，请在 Stripe 后台 Settings → Payment methods → Wallets 关闭。
 
 **沙箱测试**：用 `sk_test_…` 密钥和测试模式的 webhook；测试卡 `4242 4242 4242 4242`，任意未来有效期与 CVC。
 
@@ -52,7 +52,7 @@
 - Client ID、Client secret。
 - Webhook ID（见下）。
 
-**回调地址**：在应用的 Webhooks 里添加 `https://<你的店铺域名>/api/webhook/paypal`，订阅事件 `PAYMENT.CAPTURE.COMPLETED` 与 `CHECKOUT.ORDER.APPROVED`，把生成的 Webhook ID 粘贴回后台。Webhook ID 可以先不填，PayPal 仍能收款；但买家在 PayPal 批准后关掉页面、没有回到本店时，只有 webhook 能完成扣款与入账。
+**回调地址**：在应用的 Webhooks 里添加 `https://<你的店铺域名>/api/webhook/paypal`，订阅事件 `PAYMENT.CAPTURE.COMPLETED`、`CHECKOUT.ORDER.APPROVED`，以及退款与争议事件（见下文「退款与争议自动同步」），把生成的 Webhook ID 粘贴回后台。Webhook ID 可以先不填，PayPal 仍能收款；但买家在 PayPal 批准后关掉页面、没有回到本店时，只有 webhook 能完成扣款与入账。
 
 **流程**：创建订单（金额、币种来自服务端购物车快照）→ 跳转 PayPal 批准 → 买家回到本店返回路由 → 服务端抓取（capture）→ 状态为 `COMPLETED` 才写订单。Webhook 先用 PayPal 的 `verify-webhook-signature` 接口校验，再向 PayPal 查订单确认，与返回路由对同一订单幂等。退款走 `captures/{id}/refund`（后台订单页的退款按钮）。
 
@@ -70,7 +70,7 @@
 
 ### 3a. 通过 Stripe
 
-需要先配好第 1 节的 Stripe。会话固定为 `payment_method_types=['alipay']`，沿用现有 Stripe webhook。要求在 Stripe 后台 Settings → Payment methods 启用 Alipay，且店铺币种在 Stripe 支持的支付宝币种内（CNY、AUD、CAD、EUR、GBP、HKD、JPY、MYR、NZD、SGD、USD；清单以 Stripe 当前文档为准）。
+需要先配好第 1 节的 Stripe。会话用 `allowed_payment_method_types=['alipay']` 只保留支付宝，沿用现有 Stripe webhook。这个参数是对「后台已启用且对当前币种可用」的方式做筛选，所以后台没启用支付宝时，结账会创建失败。要求在 Stripe 后台 Settings → Payment methods 启用 Alipay，且店铺币种在 Stripe 支持的支付宝币种内（CNY、AUD、CAD、EUR、GBP、HKD、JPY、MYR、NZD、SGD、USD；清单以 Stripe 当前文档为准）。
 
 ### 3b. 直连支付宝开放平台
 
@@ -98,7 +98,7 @@
 
 ### 4a. 通过 Stripe
 
-需要先配好 Stripe，并在 Stripe 后台启用 WeChat Pay。会话固定为 `payment_method_types=['wechat_pay']`，`payment_method_options.wechat_pay.client='web'`，沿用现有 Stripe webhook。币种须在 Stripe 支持范围内（CNY、AUD、CAD、CHF、DKK、EUR、GBP、HKD、JPY、NOK、SEK、SGD、USD；以 Stripe 当前文档为准）。
+需要先配好 Stripe，并在 Stripe 后台启用 WeChat Pay。会话用 `allowed_payment_method_types=['wechat_pay']` 只保留微信支付（后台未启用时结账会创建失败），`payment_method_options.wechat_pay.client='web'`，沿用现有 Stripe webhook。币种须在 Stripe 支持范围内（CNY、AUD、CAD、CHF、DKK、EUR、GBP、HKD、JPY、NOK、SEK、SGD、USD；以 Stripe 当前文档为准）。
 
 ### 4b. 直连微信支付 APIv3
 
@@ -131,7 +131,38 @@
 
 ## 退款
 
-后台订单页的「Refund」按钮对 PayPal、支付宝直连、微信直连、Stripe 都是**全额退款**，调用各自的退款接口，成功后记入订单。部分退款请在服务商后台操作，再用订单页的「Sync refund / Record refund」记录。PayPal / 支付宝 / 微信直连在服务商后台发起的退款不会自动同步回来（Stripe 会，靠 `charge.refunded`）。
+后台订单页的「Refund」按钮对 Stripe、PayPal、支付宝直连、微信直连都是**全额退款**，调用各自的退款接口，成功后记入订单（Stripe 与 PayPal 的按钮之后还会收到服务商的退款通知，与按钮共用同一套「累计总额」对账，只计一次）。部分退款请在服务商后台操作：Stripe 与 PayPal 会自动同步回来（见下），支付宝与微信直连用订单页的「Sync refund / Record refund」手动记录。
+
+## 退款与争议自动同步
+
+所有通知都遵守「通知不可信，重新查询为准」：PayPal 的事件先通过 `verify-webhook-signature` 校验，再回查 PayPal 才入账；校验不过或伪造的请求得到 401（Stripe 为 400），不会触发任何查询。写库失败回 5xx，让服务商重发；其余情况（含无法对应订单）都回 2xx 并保留记录，不会无休止重发。
+
+**Stripe**（Developers → Webhooks，地址 `/api/webhook/stripe`，在原有事件之外勾选）：
+
+| 事件 | 本店的处理 |
+| --- | --- |
+| `charge.refunded` | 取 `amount_refunded`（累计已退总额）按绝对值对账，重复或乱序的事件不改变任何东西。 |
+| `charge.dispute.created` | 新建争议记录（状态「open」、原因、金额、举证截止日），订单列表出现「Disputed」徽标，若配置了邮件则给店主发一封通知。 |
+| `charge.dispute.updated` | 更新状态、原因、截止日。 |
+| `charge.dispute.closed` | 记为 `won`、`lost`，或其他结果（`closed`）。 |
+| `charge.dispute.funds_withdrawn` | 标记资金已被扣回。争议最终为 `lost` 且资金已扣回时，订单的已退款额同步为被扣回的金额。 |
+| `charge.dispute.funds_reinstated` | 标记资金已退还。赢得争议不改动订单；若此前已把一次「输掉」计入退款，则打开人工复核（不会自动调低）。 |
+
+**PayPal**（开发者后台 → 应用 → Webhooks，地址 `/api/webhook/paypal`，除 `PAYMENT.CAPTURE.COMPLETED`、`CHECKOUT.ORDER.APPROVED` 外再订阅）：
+
+| 事件 | 本店的处理 |
+| --- | --- |
+| `PAYMENT.CAPTURE.REFUNDED` | 验签后 `GET /v2/checkout/orders/{id}`，累计 `refunds[]` 中状态为 `COMPLETED` 的金额（待处理的不算，币种必须与扣款一致，否则记日志并复核）。 |
+| `PAYMENT.CAPTURE.REVERSED` | 资金被冲回：按「全额退回」同步，并生成一条「已输掉、资金已扣回」的争议记录（无争议编号，记为 `reversal:<capture id>`）。 |
+| `CUSTOMER.DISPUTE.CREATED` / `.UPDATED` / `.RESOLVED` | 验签后 `GET /v1/customer/disputes/{id}` 取权威状态、结果、金额与原因，再按 `seller_transaction_id`（capture 编号）对应订单。买家胜诉（`RESOLVED_BUYER_FAVOUR`）记为 `lost` 并视为资金已扣回；卖家胜诉记为 `won`；其他结果记为 `closed`。 |
+
+**所有争议规则**：
+- 每条事件用一条 SQL upsert 写入，按服务商的事件时间单调推进，旧事件不会覆盖新状态；同一秒内终态优先于中间态。
+- 找不到订单的争议会保留（订单列表顶部提示条数），之后同一争议再有事件时自动关联；退款事件找不到订单则进入原有的「未匹配退款」队列。
+- 应诉在服务商后台完成：订单详情的「Disputes」面板显示状态、原因、金额、举证截止日，并带「Handle in Stripe/PayPal」链接（Stripe 指向该笔 PaymentIntent，PayPal 指向 Resolution Center）。本店不代办应诉。
+- 输掉的争议与店主自己做的退款共用「绝对累计」对账：已退金额取较大者而不是相加，不会重复计算；与手动记录的退款相加超过订单总额时，打开人工复核。**不会自动回补库存**，与普通退款一致。
+- 争议打开时给店主发邮件：收件人是后台 Settings → Email 里的「订单通知收件人」（未填则用 `store.config.ts` 的 `email.notifyTo`），需要先启用邮件；每个争议只发一次，发送失败不影响记账。
+- **尚未同步**：在支付宝或微信直连的商户后台发起的退款**不会**自动同步回来（它们的通知格式与支付通知不同，是下一步工作），请用订单页的「Record refund」手动记录。
 
 ## 币种与汇总
 
@@ -163,3 +194,8 @@
 3. **微信直连**：①点「Test connection」应显示「reply verified against your WeChat Pay public key and key ID」；若显示公钥不匹配，先确认微信的错误应答（404 `ORDER_NOT_EXIST`）是否带签名头——代码假定它带（官方文档如此），若实际不带，需要放宽这一条；②一笔 ¥0.01 的真实订单走完下单、通知、查单与退款，确认下单/查单/退款应答的验签都通过；③确认退款 `status` 为 `PROCESSING` 或 `SUCCESS` 时订单被正确记为已退；④APIv3 密钥只有在真实通知解密成功时才算验证过。
 4. **订单页**：从各通道返回后订单页能自行确认，故意不让回调到达时，约两分钟后出现「仍在确认」并有手动刷新链接。
 5. **演示与通道开关**：配好任一真实通道后访问 `/checkout?method=demo` 应被拒；停用某通道后访问其 `/checkout?method=…` 与表单 POST 都应被拒。
+6. **退款与争议同步**（需要沙箱账号；下列事件格式与回查字段只在桩 `fetch` 下测过）：
+   - PayPal：①在沙箱里对一笔订单做**部分**退款，确认收到 `PAYMENT.CAPTURE.REFUNDED`，订单页退款额等于已完成退款之和，再做第二次退款后累计更新；②确认事件里 `resource.links` 的 `rel=up` 指向 `.../v2/payments/captures/{id}`，且 `GET /v2/payments/captures/{id}` 返回 `supplementary_data.related_ids.order_id`（代码依赖这两点，找不到订单号时回 2xx 不入账）；③确认 `GET /v2/checkout/orders/{id}` 的 `purchase_units[].payments.refunds[]` 含 `status`、`amount`，且订单页「Refund」按钮之后到来的 webhook 不会重复计数；④用 Disputes 沙箱（在 PayPal 沙箱买家账号里对交易发起争议）确认 `CUSTOMER.DISPUTE.CREATED` → 订单出现徽标与面板，`GET /v1/customer/disputes/{id}` 返回 `disputed_transactions[].seller_transaction_id`、`dispute_amount`、`seller_response_due_date`、`dispute_outcome.outcome_code`（代码假设这些字段名）；⑤确认应用有 Disputes 权限（App → Features），否则回查 403 会让 webhook 一直重试；⑥`PAYMENT.CAPTURE.REVERSED` 的结算与「RESOLVED_BUYER_FAVOUR 即资金已扣回」这个假设是否符合你的账户实际（输掉后订单应显示已退全额）；⑦用 Webhooks simulator 发伪造事件应得到 401。
+   - Stripe：①用 Stripe 测试文档里「触发争议」的测试卡（先核对当前文档里的卡号）确认依次收到 `charge.dispute.created`、`charge.dispute.funds_withdrawn`，订单出现「Disputed」；②在 Dashboard 里选择「接受争议」，或按测试文档提交示例证据让争议判输，确认 `charge.dispute.closed`（`lost`）后订单已退款额变为争议金额；③判为赢，确认 `funds_reinstated` 后订单不变；④确认 `evidence_details.due_by` 显示为「Evidence due」。
+   - 邮件：配置好邮件与订单通知收件人后，争议打开时收到一封通知，且重复的 `updated` 事件不会再发。
+   - 已知局限：Stripe 的争议对象没有 PaymentIntent 时无法对应订单（会保留并提示未匹配）；PayPal 的 `PAYMENT.CAPTURE.REVERSED` 生成的合成争议行与随后真实的 `CUSTOMER.DISPUTE` 行可能同时出现在订单页。

@@ -20,11 +20,11 @@
 | --- | --- | --- |
 | Card · Apple Pay · Google Pay / 银行卡 · Apple Pay · Google Pay | `stripe` | Stripe Checkout。`card` 类型在支持的浏览器与设备上自动显示 Apple Pay 与 Google Pay 钱包。托管页无需域名验证。 |
 | PayPal | `paypal` | PayPal Orders v2 REST |
-| Alipay / 支付宝 | `alipay` | 后台二选一：**Stripe**（`payment_method_types=['alipay']`）或**支付宝开放平台直连** |
+| Alipay / 支付宝 | `alipay` | 后台二选一：**Stripe**（`allowed_payment_method_types=['alipay']`；2026-11-18 起 Stripe 用它取代 `payment_method_types`）或**支付宝开放平台直连** |
 | WeChat Pay / 微信支付 | `wechatpay` | 后台二选一：**Stripe**（`['wechat_pay']`，`payment_method_options.wechat_pay.client='web'`）或**微信支付 APIv3 直连** |
 
 - 卡、Apple Pay、Google Pay 保持一个 Stripe Checkout 会话，由 Stripe 判断设备是否支持钱包。
-- 设置里加一个开关「Stripe 结账页显示 Apple Pay / Google Pay」（默认开），关掉时传 `wallet_options`/`payment_method_types=['card']` 等价配置。
+- 设置里加一个开关「Stripe 结账页显示 Apple Pay / Google Pay」（默认开），关掉时传 `wallet_options`/`allowed_payment_method_types=['card']` 等价配置。
 - 现有的 `disabledPaymentMethods`、默认通道、`enabledMethods`/`offeredMethods` 扩展到新通道。机器可读的结账接口 `/api/checkout` 只接受已配置且启用的通道。
 
 ### 2. 后台（Admin → Settings → Payments）
@@ -63,7 +63,7 @@
   - 通知：用平台公钥验 `Wechatpay-Signature`，检查时间戳在 ±5 分钟内，用 APIv3 key 做 AES-256-GCM 解密，再按商户订单号查单确认 `SUCCESS` 且金额一致，然后写订单。
   - 退款：`/v3/refund/domestic/refunds`。
   - 不做 JSAPI（微信内公众号支付）：需要 openid 授权与公众号，不在本期范围。
-- **Stripe 支付宝与微信**：沿用现有 Stripe webhook（`checkout.session.completed` 与 `async_payment_succeeded`），只是会话的 `payment_method_types` 不同。
+- **Stripe 支付宝与微信**：沿用现有 Stripe webhook（`checkout.session.completed` 与 `async_payment_succeeded`），只是会话的 `allowed_payment_method_types` 不同。
 
 **订单号与金额**：商户订单号用 pending 行的 public id；金额一律用服务端计算的最小单位，按币种换算主单位字符串（`toMajorUnits`）。入账前必须比对服务商返回的金额与币种，不一致就拒绝，并写日志。
 

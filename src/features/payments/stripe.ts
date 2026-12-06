@@ -7,6 +7,7 @@ import type {
 } from './provider';
 import { STRIPE_CHECKOUT_TTL_SECONDS } from './provider';
 import { stripeAllowedCountries } from './stripeCountries.ts';
+import { stripeDisputeInput } from '../disputes/normalize';
 
 /**
  * The delivery mode a chosen Stripe rate encodes. Session creation stamps every
@@ -48,12 +49,18 @@ export interface StripeRailOptions {
  * The method-selection part of a Checkout Session. Apple Pay and Google Pay are
  * not separate methods in Checkout: Stripe shows them on the hosted page whenever
  * `card` is accepted and the browser/device supports them (no domain verification
- * for hosted Checkout). With wallets ON we send no `payment_method_types`, so the
- * Dashboard's payment-method settings decide, exactly as before.
+ * for hosted Checkout). With wallets ON we send no `allowed_payment_method_types`, so
+ * the Dashboard's payment-method settings decide, exactly as before.
+ *
+ * Stripe API 2026-11-18 (stripe-node 23) removed `payment_method_types` from
+ * Checkout. Its replacement, `allowed_payment_method_types`, FILTERS the methods
+ * that are dynamically eligible (enabled in the Dashboard and valid for the
+ * currency/amount) instead of forcing a static list — so Alipay / WeChat Pay
+ * must be enabled under Dashboard → Settings → Payment methods to appear.
  *
  * With wallets OFF the only per-session lever the API exposes is `wallet_options`
- * (Link) — SessionCreateParams has no Apple Pay / Google Pay switch — so we pin
- * `payment_method_types` to `card` and hide Link. Hiding Apple/Google Pay entirely
+ * (Link) — SessionCreateParams has no Apple Pay / Google Pay switch — so we narrow
+ * `allowed_payment_method_types` to `card` and hide Link. Hiding Apple/Google Pay entirely
  * is a Dashboard setting (Settings → Payment methods → Wallets).
  */
 export function stripeMethodParams(
@@ -61,16 +68,16 @@ export function stripeMethodParams(
 ): Partial<Stripe.Checkout.SessionCreateParams> {
   switch (opts.rail ?? 'card') {
     case 'alipay':
-      return { payment_method_types: ['alipay'] };
+      return { allowed_payment_method_types: ['alipay'] };
     case 'wechatpay':
       // WeChat Pay on Stripe needs the client type; `web` = QR / redirect in a browser.
       return {
-        payment_method_types: ['wechat_pay'],
+        allowed_payment_method_types: ['wechat_pay'],
         payment_method_options: { wechat_pay: { client: 'web' } },
       };
     default:
       return opts.wallets === false
-        ? { payment_method_types: ['card'], wallet_options: { link: { display: 'never' } } }
+        ? { allowed_payment_method_types: ['card'], wallet_options: { link: { display: 'never' } } }
         : {};
   }
 }
@@ -331,6 +338,12 @@ export function createStripeProvider(
           },
         };
       }
+
+      // Disputes (chargebacks). The event's dispute object is Stripe's own signed
+      // statement, so no re-query is needed. Money movement comes as separate
+      // funds_withdrawn / funds_reinstated events, carried as a flag.
+      const disputeSync = stripeDisputeInput(event as never);
+      if (disputeSync) return { type: event.type, disputeSync };
 
       return { type: event.type };
     },

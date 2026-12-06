@@ -89,7 +89,7 @@
 | `src/features/payments/{methods,availability,money,device,redirectRails,clients,testConnection,secretValidation}.ts`、`paypal.ts`、`alipay.ts`、`wechatpay.ts`、`paypal/`、`alipay/`、`wechatpay/`、`crypto/`、`admin/PaymentRails.astro`、`checkout/WeChatPay.astro`（新增，本店文件） | PayPal Orders v2、支付宝开放平台、微信支付 APIv3 三个通道的适配器、纯签名/验签/解密/金额模块与单测、后台卡片、微信二维码页 | ADR-003；全部 Web Crypto，无新 npm 包 |
 | `src/features/payments/index.ts` | `PaymentMethod` 移到 `methods.ts` 并扩展为 7 种；`isMethodAvailable` 委托纯函数 `methodAvailability`（按币种与凭据判断，新增 `methodStatus` 返回原因）；`enabledMethods`/`offeredMethods`/`hasRealMethod` 覆盖新通道；`getPaymentProvider` 加 paypal/alipay/wechatpay，并按模式选 Stripe 或直连 | ADR-003 通道接入点 |
 | `src/features/payments/provider.ts` | `CreateCheckoutParams` 加 `userAgent`/`clientIp`；端口加可选 `confirmPayment(ref)`；新增三个通道的 TTL 常量 | 移动端判断、微信 H5 需要买家 IP；「通知不可信，重新查询为准」的统一入口 |
-| `src/features/payments/stripe.ts` | `createStripeProvider` 加 `rail`/`wallets` 选项；新增纯函数 `stripeMethodParams`（钱包关闭时 `payment_method_types=['card']` + `wallet_options.link.display='never'`；支付宝 `['alipay']`；微信 `['wechat_pay']` + `client='web'`） | ADR-003 §1：钱包开关与 Stripe 模式的支付宝/微信 |
+| `src/features/payments/stripe.ts` | `createStripeProvider` 加 `rail`/`wallets` 选项；新增纯函数 `stripeMethodParams`（钱包关闭时 `allowed_payment_method_types=['card']`（Stripe 23 起取代 `payment_method_types`） + `wallet_options.link.display='never'`；支付宝 `['alipay']`；微信 `['wechat_pay']` + `client='web'`） | ADR-003 §1：钱包开关与 Stripe 模式的支付宝/微信 |
 | `src/features/payments/lightning/pending.ts` | `PendingPayment.pay_url`、`createPendingPayment` 写 `pay_url` | 配合迁移 0050 |
 | `src/features/payments/checkout/settle.ts` | 新增 `settleRailOnLoad`：/pay 页加载时向服务商查询并走同一条幂等入账路径 | 微信支付二维码页的轮询与入账 |
 | `src/features/secrets/store.ts` | `SecretName` 新增 13 个：`paypal_client_id/_client_secret/_webhook_id`、`alipay_app_id/_private_key/_public_key`、`wechat_mchid/_appid/_serial_no/_private_key/_apiv3_key/_platform_public_key/_platform_public_key_id` | ADR-003 §2：凭据进加密密钥库 |
@@ -134,3 +134,5 @@
 | `docs/PAYMENTS.md` | 退款与争议同步的事件清单、处理规则、沙箱验证项 | 店主配置依据 |
 | `src/features/payments/admin/PaymentRails.astro`、`src/pages/admin/settings.astro` | PayPal/Stripe webhook 提示文字补上退款与争议事件 | 与 `docs/PAYMENTS.md` 一致 |
 | `README.md`（重写）、`README.zh-CN.md`、`docs/REFERENCE.md`（新增） | README 改为本店的简短首页（目录内链、功能、快速开始、部署、收款、双语、开发、文档索引），另有中文版；上游 README 的技术参考原文（从 Scaffold a store 到 Cost）整体移到 `docs/REFERENCE.md` 并加目录。代码与配置注释中的「README → X」改指 `docs/REFERENCE.md → X`（`src/middleware.ts`、`src/config.ts`、`src/pages/admin/products/index.astro`、`wrangler.template.jsonc`、`wrangler.jsonc`、`AGENTS.md`） | 用户要求：README 太长影响体验，需要内链目录和中文版 |
+| `package.json`、`package-lock.json` | `typescript` 退回 `^6.0.3`（Dependabot 已把它升到 7）；保留 Dependabot 升级后的 `stripe ^23.2.0` | `@astrojs/check` 的 peer 依赖只接受 `typescript ^5 \|\| ^6`，升到 7 后 `npm ci` 报 ERESOLVE，CI 与部署都会在安装这一步失败 |
+| `.github/dependabot.yml` | `ignore` 掉 `typescript` 的大版本升级 | 同上；等 `@astrojs/check` 支持 TypeScript 7 后再去掉 |
